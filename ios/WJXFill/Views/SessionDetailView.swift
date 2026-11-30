@@ -50,7 +50,6 @@ struct SessionDetailView: View {
         ZStack(alignment: .bottom) {
             LiveWebView(session: current)
                 .ignoresSafeArea(edges: .bottom)
-                .id(current.id)
 
             controls
                 .padding(.horizontal)
@@ -147,7 +146,7 @@ struct SessionDetailView: View {
     private var controls: some View {
         VStack(spacing: 10) {
             if let banner = bannerText {
-                Label(banner, systemImage: current.phase.symbol)
+                Label { bannerLabel(banner) } icon: { Image(systemName: current.phase.symbol) }
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(current.phase.tint)
                     .monospacedDigit()
@@ -195,13 +194,22 @@ struct SessionDetailView: View {
         .animation(.snappy, value: current.phase)
     }
 
+    @ViewBuilder
+    private func bannerLabel(_ text: String) -> some View {
+        if current.phase == .countdown, let t = current.countdownTarget {
+            CountdownText(target: t, prefix: "距离开放 ", suffix: "，到点自动进入")
+        } else if current.phase == .waitingSubmit, let t = current.submitAt {
+            CountdownText(target: t, suffix: " 后自动提交")
+        } else {
+            Text(text)
+        }
+    }
+
     private var bannerText: String? {
         switch current.phase {
         case .countdown:
-            if let t = current.countdownTarget { return "距离开放 \(formatDuration(t.timeIntervalSince(manager.now)))，到点自动进入" }
             return "页面倒计时中"
         case .waitingSubmit:
-            if let t = current.submitAt { return "\(formatDuration(t.timeIntervalSince(manager.now))) 后自动提交" }
             return current.message
         case .captcha: return "请在页面中完成人机验证，通过后会自动继续"
         case .missingRequired, .validationError, .noSubmitButton, .failed, .submitted, .held:

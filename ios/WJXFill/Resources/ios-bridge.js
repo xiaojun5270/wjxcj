@@ -8,7 +8,15 @@
   const M = window.WJXSmartMatcher;
   const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.wjx;
 
+  let lastScanSig = "";
   function post(msg) {
+    if (msg.type === "fill" || msg.type === "scan") {
+      const sig = msg.type + JSON.stringify([msg.filled, msg.detected, msg.detections]);
+      if (sig === lastScanSig) return;
+      lastScanSig = sig;
+    } else if (msg.type === "ready") {
+      lastScanSig = "";
+    }
     try { if (handler) handler.postMessage(msg); } catch (_e) {}
   }
   function log(level, msg) {
@@ -25,6 +33,7 @@
   let lastFill = null;
   let submitStatus = null;
   let observer = null;
+  let captchaTimer = null;
   let debounceTimer = null;
   let cdTimer = null;
   let cdWatchdog = null;
@@ -305,9 +314,13 @@
           }
         }
       }
-      if (cfg && cfg.profile) {
-        const cap = M.detectBlockingCaptcha(document);
-        if (cap.blocked && (!submitStatus || submitStatus.status !== "captcha_required")) reportSubmit("captcha_required", cap.reason);
+      // Captcha detection walks every input; run it at most every 400 ms instead of per mutation batch.
+      if (cfg && cfg.profile && !captchaTimer) {
+        captchaTimer = setTimeout(function () {
+          captchaTimer = null;
+          const cap = M.detectBlockingCaptcha(document);
+          if (cap.blocked && (!submitStatus || submitStatus.status !== "captcha_required")) reportSubmit("captcha_required", cap.reason);
+        }, 400);
       }
       if (cdMut) {
         if (!countdown) syncCountdown();

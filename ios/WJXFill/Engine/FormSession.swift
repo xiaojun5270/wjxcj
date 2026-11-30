@@ -148,7 +148,9 @@ final class FormSession: Identifiable {
 
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
         webView.allowsBackForwardNavigationGestures = true
+        #if DEBUG
         webView.isInspectable = true
+        #endif
 
         ucc.add(WeakScriptHandler(self), contentWorld: world, name: "wjx")
         let nav = NavDelegate(self)
@@ -156,22 +158,26 @@ final class FormSession: Identifiable {
         webView.navigationDelegate = nav
         webView.uiDelegate = nav
 
+        // KVO fires on the main thread for WKWebView; only push changes that matter to the UI.
         observers = [
             webView.observe(\.estimatedProgress) { [weak self] wv, _ in
                 let v = wv.estimatedProgress
-                Task { @MainActor in self?.progress = v }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if v >= 1 || v < self.progress || v - self.progress >= 0.15 { self.progress = v }
+                }
             },
             webView.observe(\.isLoading) { [weak self] wv, _ in
                 let v = wv.isLoading
-                Task { @MainActor in self?.isLoading = v }
+                MainActor.assumeIsolated { self?.update(\.isLoading, v) }
             },
             webView.observe(\.title) { [weak self] wv, _ in
                 let v = wv.title ?? ""
-                Task { @MainActor in self?.title = v }
+                MainActor.assumeIsolated { self?.update(\.title, v) }
             },
             webView.observe(\.url) { [weak self] wv, _ in
                 let v = wv.url?.absoluteString ?? ""
-                Task { @MainActor in self?.currentURL = v }
+                MainActor.assumeIsolated { self?.update(\.currentURL, v) }
             }
         ]
 
@@ -185,6 +191,11 @@ final class FormSession: Identifiable {
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.removeFromSuperview()
+    }
+
+    /// Observation notifies on every assignment, so skip writes that don't change anything.
+    private func update<T: Equatable>(_ kp: ReferenceWritableKeyPath<FormSession, T>, _ value: T) {
+        if self[keyPath: kp] != value { self[keyPath: kp] = value }
     }
 
     // MARK: - Commands
@@ -267,11 +278,11 @@ final class FormSession: Identifiable {
             phase = .held
             message = "页面已预先打开，定时触发后刷新并填写"
         case "fill", "scan":
-            detections = Self.parseDetections(body["detections"])
-            if type == "fill" { filledCount = body["filled"] as? Int ?? 0 }
+            update(\.detections, Self.parseDetections(body["detections"]))
+            if type == "fill" { update(\.filledCount, body["filled"] as? Int ?? 0) }
             if [.loading, .detected, .noFields, .filled, .cancelled].contains(phase) {
-                if filledCount > 0 { phase = .filled } else { phase = detections.isEmpty ? .noFields : .detected }
-                message = "识别 \(detections.count) 项 · 已填 \(filledCount) 项"
+                update(\.phase, filledCount > 0 ? .filled : (detections.isEmpty ? .noFields : .detected))
+                update(\.message, "识别 \(detections.count) 项 · 已填 \(filledCount) 项")
             }
         case "cleared":
             filledCount = 0

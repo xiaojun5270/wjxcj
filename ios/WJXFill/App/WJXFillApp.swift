@@ -11,12 +11,17 @@ struct WJXFillApp: App {
         _manager = State(initialValue: SessionManager(store: s))
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
                 .environment(manager)
                 .tint(.indigo)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { store.flush() }
         }
     }
 }

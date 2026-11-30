@@ -4,11 +4,14 @@ import Observation
 @MainActor
 @Observable
 final class AppStore {
-    var profiles: [Profile] { didSet { save(profiles, "profiles") } }
-    var savedURLs: [SavedURL] { didSet { save(savedURLs, "savedURLs") } }
-    var settings: AppSettings { didSet { save(settings, "settings") } }
-    var targetURL: String { didSet { UserDefaults.standard.set(targetURL, forKey: "targetURL") } }
-    var schedule: ScheduleConfig { didSet { save(schedule, "schedule") } }
+    var profiles: [Profile] { didSet { markDirty("profiles") } }
+    var savedURLs: [SavedURL] { didSet { markDirty("savedURLs") } }
+    var settings: AppSettings { didSet { markDirty("settings") } }
+    var targetURL: String { didSet { markDirty("targetURL") } }
+    var schedule: ScheduleConfig { didSet { markDirty("schedule") } }
+
+    @ObservationIgnored private var dirty: Set<String> = []
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init() {
         profiles = AppStore.load("profiles") ?? Defaults.profiles
@@ -79,6 +82,32 @@ final class AppStore {
             out += [p.name, p.employeeId, p.email, p.label, p.enabled ? "是" : "否"].map(esc).joined(separator: ",") + "\n"
         }
         return out
+    }
+
+    /// Coalesces rapid edits (typing, steppers) into one write 0.4 s after the last change.
+    private func markDirty(_ key: String) {
+        dirty.insert(key)
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    func flush() {
+        let keys = dirty
+        dirty.removeAll()
+        for key in keys {
+            switch key {
+            case "profiles": save(profiles, key)
+            case "savedURLs": save(savedURLs, key)
+            case "settings": save(settings, key)
+            case "schedule": save(schedule, key)
+            case "targetURL": UserDefaults.standard.set(targetURL, forKey: key)
+            default: break
+            }
+        }
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {

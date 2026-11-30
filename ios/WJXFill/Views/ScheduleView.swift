@@ -35,15 +35,13 @@ struct ScheduleView: View {
     }
 
     private var countdownCard: some View {
-        let remaining = manager.fireAt.timeIntervalSince(manager.now)
         return GlassCard(tint: manager.scheduleArmed ? .orange : nil) {
             VStack(spacing: 8) {
                 Text(manager.scheduleArmed ? (manager.schedulePreOpened ? "已预热，等待准点刷新" : "定时已启动") : "定时未启动")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(manager.scheduleArmed ? .orange : .secondary)
-                Text(formatDuration(remaining))
+                CountdownText(target: manager.fireAt)
                     .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText(countsDown: true))
                     .foregroundStyle(manager.scheduleArmed ? AnyShapeStyle(LinearGradient(colors: [.orange, .pink], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(HierarchicalShapeStyle.primary))
                 Text("目标 \(manager.fireAt.formatted(.dateTime.month().day().hour().minute().second()))")
                     .font(.footnote.monospacedDigit())
@@ -66,15 +64,13 @@ struct ScheduleView: View {
                 DatePicker("目标时间", selection: schedule.targetAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.compact)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            Chip(title: "+10秒") { shift(10) }
-                            Chip(title: "+30秒") { shift(30) }
-                            Chip(title: "+1分") { shift(60) }
-                            Chip(title: "+5分") { shift(300) }
-                            Chip(title: "下一整分") { align(.minute) }
-                            Chip(title: "下一整点") { align(.hour) }
-                        }
+                    HStack(spacing: 8) {
+                        Chip(title: "+10秒") { shift(10) }
+                        Chip(title: "+30秒") { shift(30) }
+                        Chip(title: "+1分") { shift(60) }
+                        Chip(title: "+5分") { shift(300) }
+                        Chip(title: "下一整分") { align(.minute) }
+                        Chip(title: "下一整点") { align(.hour) }
                     }
                 }
                 .scrollClipDisabled()
@@ -106,7 +102,7 @@ struct ScheduleView: View {
                         .labelStyle(.iconOnly)
                 }
                 .padding(12)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 ProfilePickerGrid(selection: Binding(
                     get: { Set(store.schedule.profileIds) },

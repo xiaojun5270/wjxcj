@@ -12,17 +12,30 @@ final class SessionManager {
     var schedulePreOpened = false
     var scheduleSummary = ""
     var lastRunAt: Date?
-    var now = Date()
 
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var fired = false
 
     init(store: AppStore) {
         self.store = store
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        WebKitPrewarm.start()
+    }
+
+    /// The schedule timer only runs while armed and never touches observable state,
+    /// so it does not cause any SwiftUI re-render by itself.
+    private func startTicker() {
+        ticker?.invalidate()
+        let t = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        RunLoop.main.add(ticker!, forMode: .common)
+        t.tolerance = 0.005
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    private func stopTicker() {
+        ticker?.invalidate()
+        ticker = nil
     }
 
     // MARK: - Sessions
@@ -54,7 +67,9 @@ final class SessionManager {
         var count = 0
         for (i, p) in list.enumerated() {
             if open(profile: p, url: url, autoSubmit: autoSubmit, delayMs: Int(delaySec * 1000)) != nil { count += 1 }
-            if staggerMs > 0 && i < list.count - 1 { try? await Task.sleep(for: .milliseconds(staggerMs)) }
+            if i < list.count - 1 {
+                if staggerMs > 0 { try? await Task.sleep(for: .milliseconds(staggerMs)) } else { await Task.yield() }
+            }
         }
         return count
     }
@@ -93,6 +108,7 @@ final class SessionManager {
         fired = false
         scheduleSummary = ""
         UIApplication.shared.isIdleTimerDisabled = store.settings.keepScreenAwake
+        startTicker()
         log(.info, "定时", "已启动定时：\(fireAt.formatted(date: .omitted, time: .standard))，\(s.profileIds.count) 人")
         return nil
     }
@@ -100,6 +116,7 @@ final class SessionManager {
     func cancelSchedule() {
         scheduleArmed = false
         schedulePreOpened = false
+        stopTicker()
         UIApplication.shared.isIdleTimerDisabled = false
         log(.info, "定时", "已取消定时任务")
     }
@@ -140,6 +157,7 @@ final class SessionManager {
             if s.staggerMs > 0 && i < targets.count - 1 { try? await Task.sleep(for: .milliseconds(s.staggerMs)) }
         }
         lastRunAt = Date()
+        stopTicker()
         scheduleArmed = false
         schedulePreOpened = false
         let suffix = s.autoSubmit ? "（填完自动提交）" : ""
@@ -151,8 +169,8 @@ final class SessionManager {
     }
 
     private func tick() {
-        now = Date()
-        guard scheduleArmed, !fired else { return }
+        guard scheduleArmed, !fired else { stopTicker(); return }
+        let now = Date()
         if !schedulePreOpened, let pre = preOpenAt, now >= pre {
             preOpenNow()
         }
@@ -164,9 +182,22 @@ final class SessionManager {
 
     // MARK: - Logs & feedback
 
+    @ObservationIgnored private var pendingLogs: [LogEntry] = []
+    @ObservationIgnored private var logFlushScheduled = false
+
     func log(_ level: LogEntry.Level, _ source: String, _ message: String) {
-        logs.append(LogEntry(level: level, source: source, message: message))
-        if logs.count > 500 { logs.removeFirst(logs.count - 500) }
+        pendingLogs.append(LogEntry(level: level, source: source, message: message))
+        guard !logFlushScheduled else { return }
+        logFlushScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self else { return }
+            self.logFlushScheduled = false
+            var next = self.logs + self.pendingLogs
+            self.pendingLogs.removeAll()
+            if next.count > 500 { next.removeFirst(next.count - 500) }
+            self.logs = next
+        }
     }
 
     func notifyChange(_ s: FormSession) {

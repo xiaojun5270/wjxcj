@@ -59,14 +59,18 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(manager.now.formatted(date: .omitted, time: .standard))
+                        ClockText()
                             .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
-                        Text(manager.scheduleArmed
-                             ? "定时 \(manager.fireAt.formatted(date: .omitted, time: .standard)) · 剩余 \(formatDuration(manager.fireAt.timeIntervalSince(manager.now)))"
-                             : "\(store.enabledProfiles.count) 个启用名单 · \(manager.freeProfiles.count) 个空闲")
-                            .font(.footnote)
-                            .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.secondary)
-                            .monospacedDigit()
+                        Group {
+                            if manager.scheduleArmed {
+                                CountdownText(target: manager.fireAt,
+                                              prefix: "定时 \(manager.fireAt.formatted(date: .omitted, time: .standard)) · 剩余 ")
+                            } else {
+                                Text("\(store.enabledProfiles.count) 个启用名单 · \(manager.freeProfiles.count) 个空闲")
+                            }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.secondary)
                     }
                     Spacer()
                     Image(systemName: manager.scheduleArmed ? "alarm.waves.left.and.right.fill" : "sparkles")
@@ -99,7 +103,7 @@ struct WorkspaceView: View {
                     .keyboardType(.URL)
                     .font(.callout.monospaced())
                     .padding(12)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
     }
@@ -137,7 +141,7 @@ struct WorkspaceView: View {
                     Task {
                         let ids = store.enabledProfiles.map(\.id).filter { selection.contains($0) }
                         let n = await manager.launch(profileIds: ids, url: store.targetURL, autoSubmit: autoSubmit,
-                                                     delaySec: delaySec, staggerMs: 120)
+                                                     delaySec: delaySec, staggerMs: 180)
                         launching = false
                         if n > 0 { selection.removeAll() }
                     }
@@ -188,20 +192,18 @@ struct WorkspaceView: View {
                 .padding(.vertical, 8)
             }
         } else {
-            GlassEffectContainer(spacing: 12) {
-                LazyVStack(spacing: 12) {
-                    ForEach(manager.sessions) { s in
-                        SessionRow(session: s)
-                            .onTapGesture { openSession = s }
-                            .contextMenu {
-                                Button("重新填写", systemImage: "wand.and.stars") { s.fillNow() }
-                                Button("立即提交", systemImage: "paperplane") { s.submitNow() }
-                                Button("刷新", systemImage: "arrow.clockwise") { s.reload() }
-                                Button("关闭", systemImage: "xmark", role: .destructive) {
-                                    withAnimation { manager.close(s) }
-                                }
+            LazyVStack(spacing: 12) {
+                ForEach(manager.sessions) { s in
+                    Button { openSession = s } label: { SessionRow(session: s) }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu {
+                            Button("重新填写", systemImage: "wand.and.stars") { s.fillNow() }
+                            Button("立即提交", systemImage: "paperplane") { s.submitNow() }
+                            Button("刷新", systemImage: "arrow.clockwise") { s.reload() }
+                            Button("关闭", systemImage: "xmark", role: .destructive) {
+                                withAnimation { manager.close(s) }
                             }
-                    }
+                        }
                 }
             }
         }
@@ -209,7 +211,6 @@ struct WorkspaceView: View {
 }
 
 struct SessionRow: View {
-    @Environment(SessionManager.self) private var manager
     let session: FormSession
 
     var body: some View {
@@ -220,11 +221,10 @@ struct SessionRow: View {
                     Text(session.profile.name).font(.headline)
                     Text(session.profile.employeeId).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
-                Text(detailText)
+                detail
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .monospacedDigit()
             }
             Spacer(minLength: 4)
             StatusBadge(phase: session.phase)
@@ -240,21 +240,19 @@ struct SessionRow: View {
             }
         }
         .contentShape(.rect)
-        .glassEffect(session.phase.needsAttention ? Glass.regular.tint(.red.opacity(0.15)).interactive() : Glass.regular.interactive(),
-                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .cardSurface(tint: session.phase.needsAttention ? .red : nil, radius: 22)
     }
 
-    private var detailText: String {
-        switch session.phase {
-        case .countdown:
-            if let t = session.countdownTarget { return "距离开放 \(formatDuration(t.timeIntervalSince(manager.now)))" }
-            return session.message
-        case .waitingSubmit:
-            if let t = session.submitAt { return "\(formatDuration(t.timeIntervalSince(manager.now))) 后提交" }
-            return session.message
-        default:
-            if !session.message.isEmpty { return session.message }
-            return session.title.isEmpty ? session.launchURL.host() ?? "" : session.title
+    @ViewBuilder
+    private var detail: some View {
+        if session.phase == .countdown, let t = session.countdownTarget {
+            CountdownText(target: t, prefix: "距离开放 ")
+        } else if session.phase == .waitingSubmit, let t = session.submitAt {
+            CountdownText(target: t, suffix: " 后提交")
+        } else if !session.message.isEmpty {
+            Text(session.message)
+        } else {
+            Text(session.title.isEmpty ? session.launchURL.host() ?? "" : session.title)
         }
     }
 }

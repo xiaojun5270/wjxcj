@@ -13,7 +13,6 @@ struct RootView: View {
             ParkingLotHost()
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-            AppBackground()
 
             TabView(selection: $tab) {
                 Tab("工作台", systemImage: "square.grid.2x2.fill", value: AppTab.workspace) {

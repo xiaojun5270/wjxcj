@@ -1,22 +1,69 @@
 import SwiftUI
 
+/// Static mesh gradient: same look as the old blurred blobs, but drawn in one GPU pass with no blur filters.
 struct AppBackground: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack {
-            (scheme == .dark ? Color(red: 0.05, green: 0.05, blue: 0.10) : Color(red: 0.95, green: 0.95, blue: 0.99))
-            Circle()
-                .fill(Color.indigo.opacity(scheme == .dark ? 0.45 : 0.30))
-                .frame(width: 420).blur(radius: 110).offset(x: -150, y: -320)
-            Circle()
-                .fill(Color.cyan.opacity(scheme == .dark ? 0.30 : 0.25))
-                .frame(width: 360).blur(radius: 110).offset(x: 170, y: -60)
-            Circle()
-                .fill(Color.purple.opacity(scheme == .dark ? 0.35 : 0.20))
-                .frame(width: 400).blur(radius: 120).offset(x: -60, y: 380)
-        }
+        let dark = scheme == .dark
+        let base = dark ? Color(red: 0.05, green: 0.05, blue: 0.10) : Color(red: 0.95, green: 0.95, blue: 0.99)
+        let indigo = dark ? Color(red: 0.20, green: 0.18, blue: 0.45) : Color(red: 0.80, green: 0.80, blue: 0.98)
+        let cyan = dark ? Color(red: 0.08, green: 0.22, blue: 0.30) : Color(red: 0.80, green: 0.93, blue: 0.98)
+        let purple = dark ? Color(red: 0.22, green: 0.10, blue: 0.32) : Color(red: 0.91, green: 0.85, blue: 0.98)
+        MeshGradient(
+            width: 3, height: 3,
+            points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.5, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
+            colors: [indigo, indigo, base, base, cyan, cyan, purple, base, base]
+        )
         .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// Content surface. Liquid Glass is reserved for controls (buttons, chips, bars) as Apple recommends;
+/// cards use a flat translucent fill, which avoids glass-on-glass and keeps scrolling smooth.
+struct CardSurface: ViewModifier {
+    var tint: Color?
+    var radius: CGFloat = 26
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                shape.fill(.background.opacity(0.62))
+                    .overlay { if let tint { shape.fill(tint.opacity(0.10)) } }
+                    .overlay { shape.strokeBorder(.white.opacity(0.35), lineWidth: 0.5) }
+                    .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+            }
+    }
+}
+
+extension View {
+    func cardSurface(tint: Color? = nil, radius: CGFloat = 26) -> some View {
+        modifier(CardSurface(tint: tint, radius: radius))
+    }
+}
+
+/// Re-renders only itself once per second.
+struct ClockText: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            Text(ctx.date.formatted(date: .omitted, time: .standard))
+        }
+    }
+}
+
+/// Re-renders only itself, at 10 fps, and only while it is on screen.
+struct CountdownText: View {
+    let target: Date
+    var prefix = ""
+    var suffix = ""
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+            Text(prefix + formatDuration(target.timeIntervalSince(ctx.date)) + suffix)
+                .monospacedDigit()
+        }
     }
 }
 
@@ -35,8 +82,7 @@ struct GlassCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.18)) } ?? .regular,
-                         in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .cardSurface(tint: tint)
     }
 }
 
@@ -80,8 +126,8 @@ struct Chip: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
         }
-        .buttonStyle(.plain)
-        .glassEffect(selected ? Glass.regular.tint(.indigo).interactive() : Glass.regular.interactive(), in: Capsule())
+        .buttonStyle(PressableStyle())
+        .background(selected ? AnyShapeStyle(Color.indigo.gradient) : AnyShapeStyle(Color.primary.opacity(0.07)), in: Capsule())
     }
 }
 
@@ -92,16 +138,14 @@ struct ChipRow<T: Hashable>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(options, id: \.self) { opt in
-                        Chip(title: label(opt), selected: opt == selection) {
-                            withAnimation(.snappy) { selection = opt }
-                        }
+            HStack(spacing: 8) {
+                ForEach(options, id: \.self) { opt in
+                    Chip(title: label(opt), selected: opt == selection) {
+                        withAnimation(.snappy) { selection = opt }
                     }
                 }
-                .padding(.vertical, 2)
             }
+            .padding(.vertical, 2)
         }
         .scrollClipDisabled()
     }
@@ -116,8 +160,7 @@ struct StatusBadge: View {
             .foregroundStyle(phase.tint)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .glassEffect(Glass.regular.tint(phase.tint.opacity(0.18)), in: Capsule())
-            .contentTransition(.symbolEffect(.replace))
+            .background(phase.tint.opacity(0.14), in: Capsule())
     }
 }
 
@@ -163,8 +206,7 @@ struct ProfilePickerGrid: View {
 
     var body: some View {
         let columns = [GridItem(.adaptive(minimum: 96), spacing: 8)]
-        GlassEffectContainer(spacing: 8) {
-            LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(store.enabledProfiles) { p in
                     let on = selection.contains(p.id)
                     let bound = manager.isBound(p.id)
@@ -186,12 +228,19 @@ struct ProfilePickerGrid: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(on ? Glass.regular.tint(.indigo).interactive() : Glass.regular.interactive(),
-                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
+                    .buttonStyle(PressableStyle())
+                    .background(on ? AnyShapeStyle(Color.indigo.gradient) : AnyShapeStyle(Color.primary.opacity(0.06)),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
+    }
+}
+
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 

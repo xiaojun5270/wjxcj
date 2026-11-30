@@ -113,7 +113,7 @@ struct ProfileRow: View {
             }
         }
         .padding(12)
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(radius: 20)
         .opacity(profile.enabled ? 1 : 0.6)
     }
 }
@@ -176,7 +176,7 @@ struct ImportSheet: View {
                     .font(.callout.monospaced())
                     .scrollContentBackground(.hidden)
                     .padding(10)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .cardSurface(radius: 18)
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
                             Text("张三,E20001,zhangsan@company.com\n李四\tE20002\tlisi@company.com")
