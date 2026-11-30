@@ -4,6 +4,7 @@ enum AppTab: Hashable { case workspace, schedule, profiles, settings }
 
 struct RootView: View {
     @Environment(SessionManager.self) private var manager
+    @Environment(ChromeState.self) private var chrome
     @State private var tab: AppTab = .workspace
     @State private var openSession: FormSession?
 
@@ -16,7 +17,7 @@ struct RootView: View {
 
             TabView(selection: $tab) {
                 Tab("工作台", systemImage: "square.grid.2x2.fill", value: AppTab.workspace) {
-                    WorkspaceView(openSession: $openSession)
+                    WorkspaceView(tab: $tab, openSession: $openSession)
                 }
                 .badge(manager.summary.attention)
 
@@ -32,7 +33,11 @@ struct RootView: View {
                     SettingsView()
                 }
             }
-            .tabBarMinimizeBehavior(.onScrollDown)
+        }
+        .background(KeyboardDismissInstaller().frame(width: 0, height: 0))
+        .onChange(of: tab) { _, _ in
+            KeyboardDismiss.endEditing()
+            chrome.setTabBar(hidden: false, force: true)
         }
         .fullScreenCover(item: $openSession) { s in
             SessionDetailView(initial: s)

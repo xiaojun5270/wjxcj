@@ -3,11 +3,13 @@ import SwiftUI
 struct WorkspaceView: View {
     @Environment(AppStore.self) private var store
     @Environment(SessionManager.self) private var manager
+    @Binding var tab: AppTab
     @Binding var openSession: FormSession?
 
     @State private var selection: Set<String> = []
     @State private var autoSubmit = false
     @State private var delaySec: Double = 0.5
+    @State private var launchExpanded = false
     @State private var showURLPicker = false
     @State private var launching = false
     @State private var confirmCloseAll = false
@@ -27,6 +29,7 @@ struct WorkspaceView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .tabScrollBehavior()
             .background(AppBackground())
             .navigationTitle("表单助手")
             .toolbar {
@@ -56,28 +59,64 @@ struct WorkspaceView: View {
     private var overviewCard: some View {
         let s = manager.summary
         return GlassCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text("当前时间")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         ClockText()
-                            .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
-                        Group {
-                            if manager.scheduleArmed {
-                                CountdownText(target: manager.fireAt,
-                                              prefix: "定时 \(manager.fireAt.formatted(date: .omitted, time: .standard)) · 剩余 ")
-                            } else {
-                                Text("\(store.enabledProfiles.count) 个启用名单 · \(manager.freeProfiles.count) 个空闲")
-                            }
-                        }
-                        .font(.footnote)
-                        .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.secondary)
+                            .font(.system(.title2, design: .rounded).weight(.bold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    Spacer()
-                    Image(systemName: manager.scheduleArmed ? "alarm.waves.left.and.right.fill" : "sparkles")
-                        .font(.title2)
-                        .foregroundStyle(manager.scheduleArmed ? .orange : .indigo)
-                        .symbolEffect(.pulse, isActive: manager.scheduleArmed)
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 1, height: 34)
+
+                    Button {
+                        tab = .schedule
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                Image(systemName: manager.scheduleArmed ? "alarm.waves.left.and.right.fill" : "alarm")
+                                    .font(.caption2)
+                                    .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.indigo)
+                                Text("开始填写")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Text(manager.scheduleArmed ? "已启动" : "未启动")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background((manager.scheduleArmed ? Color.orange : Color.secondary).opacity(0.14), in: Capsule())
+                            }
+                            Text(TimeFormat.startLabel(manager.fireAt))
+                                .font(.system(.title2, design: .rounded).weight(.bold).monospacedDigit())
+                                .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.indigo)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
+
+                Group {
+                    if manager.scheduleArmed {
+                        CountdownText(target: manager.fireAt,
+                                      prefix: manager.schedulePreOpened ? "已预热 · 距离开始 " : "距离开始 ")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("\(store.enabledProfiles.count) 个启用名单 · \(manager.freeProfiles.count) 个空闲")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.footnote)
+
                 HStack {
                     StatTile(value: s.total, title: "会话", tint: .indigo)
                     StatTile(value: s.waiting, title: "等待", tint: .orange)
@@ -93,68 +132,109 @@ struct WorkspaceView: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader("目标问卷", symbol: "link") {
-                    Button("常用", systemImage: "list.bullet") { showURLPicker = true }
+                    Button("管理", systemImage: "list.bullet") { showURLPicker = true }
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
-                TextField("https://v.wjx.cn/vm/xxxx.aspx", text: url)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .font(.callout.monospaced())
-                    .padding(12)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                URLField(text: url)
             }
         }
     }
 
     private var launchCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 14) {
-                CardHeader("多开填报", symbol: "rectangle.stack.badge.plus") {
-                    Menu {
-                        Button("选择空闲") { selection = Set(manager.freeProfiles.map(\.id)) }
-                        Button("全选") { selection = Set(store.enabledProfiles.map(\.id)) }
-                        Button("清空") { selection.removeAll() }
+            VStack(alignment: .leading, spacing: launchExpanded ? 14 : 0) {
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.28)) { launchExpanded.toggle() }
                     } label: {
-                        Text("已选 \(selection.count)").font(.subheadline.weight(.medium))
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("多开填报", systemImage: "rectangle.stack.badge.plus")
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                if !launchExpanded {
+                                    Text(collapsedLaunchSummary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                        }
+                        .contentShape(.rect)
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+
+                    if launchExpanded {
+                        Menu {
+                            Button("选择空闲") { selection = Set(manager.freeProfiles.map(\.id)) }
+                            Button("全选") { selection = Set(store.enabledProfiles.map(\.id)) }
+                            Button("清空") { selection.removeAll() }
+                        } label: {
+                            Text("已选 \(selection.count)").font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                    }
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.28)) { launchExpanded.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if !launchExpanded {
+                                Text("展开").font(.caption.weight(.medium))
+                            }
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .rotationEffect(.degrees(launchExpanded ? 180 : 0))
+                        }
+                        .padding(.horizontal, launchExpanded ? 8 : 10)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Capsule())
                 }
 
-                ProfilePickerGrid(selection: $selection)
+                if launchExpanded {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ProfilePickerGrid(selection: $selection)
 
-                Toggle(isOn: $autoSubmit.animation(.snappy)) {
-                    Label("填完自动提交", systemImage: "paperplane.fill")
-                }
-                if autoSubmit {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("提交延时").font(.caption).foregroundStyle(.secondary)
-                        ChipRow(options: delays, label: { $0 == 0 ? "立即" : "\($0.formatted())秒" }, selection: $delaySec)
+                        Toggle(isOn: $autoSubmit.animation(.snappy)) {
+                            Label("填完自动提交", systemImage: "paperplane.fill")
+                        }
+                        if autoSubmit {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("提交延时").font(.caption).foregroundStyle(.secondary)
+                                ChipRow(options: delays, label: { $0 == 0 ? "立即" : "\($0.formatted())秒" }, selection: $delaySec)
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+
+                        Button {
+                            launching = true
+                            Task {
+                                let ids = store.enabledProfiles.map(\.id).filter { selection.contains($0) }
+                                let n = await manager.launch(profileIds: ids, url: store.targetURL, autoSubmit: autoSubmit,
+                                                             delaySec: delaySec, staggerMs: 180)
+                                launching = false
+                                if n > 0 {
+                                    selection.removeAll()
+                                    withAnimation(.snappy(duration: 0.28)) { launchExpanded = false }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                if launching { ProgressView().tint(.white) } else { Image(systemName: "bolt.fill") }
+                                Text("一键多开（\(selection.count) 个）").fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(selection.isEmpty || launching)
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-
-                Button {
-                    launching = true
-                    Task {
-                        let ids = store.enabledProfiles.map(\.id).filter { selection.contains($0) }
-                        let n = await manager.launch(profileIds: ids, url: store.targetURL, autoSubmit: autoSubmit,
-                                                     delaySec: delaySec, staggerMs: 180)
-                        launching = false
-                        if n > 0 { selection.removeAll() }
-                    }
-                } label: {
-                    HStack {
-                        if launching { ProgressView().tint(.white) } else { Image(systemName: "bolt.fill") }
-                        Text("一键多开（\(selection.count) 个）").fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(selection.isEmpty || launching)
             }
         }
         .onAppear {
@@ -162,6 +242,13 @@ struct WorkspaceView: View {
                 selection = Set(store.enabledProfiles.prefix(3).map(\.id))
             }
         }
+    }
+
+    private var collapsedLaunchSummary: String {
+        let mode = autoSubmit
+            ? (delaySec == 0 ? "自动立即提交" : "自动提交(\(delaySec.formatted())秒)")
+            : "仅自动填写"
+        return "已选 \(selection.count) 人 · \(mode)"
     }
 
     @ViewBuilder
@@ -183,7 +270,7 @@ struct WorkspaceView: View {
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
                     Text("还没有打开的会话").font(.headline)
-                    Text("选择名单后点击「一键多开」，每个名单会在独立会话中打开问卷并自动识别填写。")
+                    Text("展开「多开填报」选择名单后点击「一键多开」，每个名单会在独立会话中打开问卷并自动识别填写。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -262,6 +349,7 @@ struct URLPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var url: String
     @State private var newName = ""
+    @State private var newURL = ""
 
     var body: some View {
         NavigationStack {
@@ -272,27 +360,45 @@ struct URLPickerSheet: View {
                             url = item.url
                             dismiss()
                         } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name).foregroundStyle(.primary)
-                                Text(item.url).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name).foregroundStyle(.primary)
+                                    Text(item.url).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                if item.url == url.normalizedURL {
+                                    Image(systemName: "checkmark").foregroundStyle(.indigo)
+                                }
                             }
                         }
                     }
                     .onDelete { store.savedURLs.remove(atOffsets: $0) }
                 }
-                Section("保存当前网址") {
+                Section("添加常用问卷") {
                     TextField("名称，例如：年会报名", text: $newName)
-                    Button("保存", systemImage: "plus") {
+                        .submitLabel(.next)
+                    TextField("https://v.wjx.cn/vm/xxxx.aspx", text: $newURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .font(.callout.monospaced())
+                        .submitLabel(.done)
+                    Button("添加到下拉列表", systemImage: "plus") {
+                        let target = newURL.normalizedURL
+                        guard !target.isEmpty else { return }
                         let name = newName.trimmingCharacters(in: .whitespaces)
-                        store.savedURLs.append(SavedURL(name: name.isEmpty ? (URL(string: url.normalizedURL)?.host() ?? "问卷") : name,
-                                                        url: url.normalizedURL))
+                        store.savedURLs.append(SavedURL(name: name.isEmpty ? (URL(string: target)?.host() ?? "问卷") : name,
+                                                        url: target))
                         newName = ""
+                        newURL = ""
                     }
-                    .disabled(url.normalizedURL.isEmpty)
+                    .disabled(newURL.normalizedURL.isEmpty)
                 }
             }
-            .navigationTitle("选择问卷")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("管理常用问卷")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { newURL = url }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成", systemImage: "checkmark") { dismiss() }

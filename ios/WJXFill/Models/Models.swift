@@ -90,7 +90,7 @@ enum ScheduleMode: String, Codable, CaseIterable, Identifiable {
 }
 
 struct ScheduleConfig: Codable, Hashable {
-    var targetAt: Date = ScheduleConfig.nextMinute()
+    var targetAt: Date = ScheduleConfig.defaultTime()
     var mode: ScheduleMode = .preopenThenRefresh
     var preOpenLeadSec: Int = 30
     var profileIds: [String] = []
@@ -100,6 +100,20 @@ struct ScheduleConfig: Codable, Hashable {
     var submitJitterSec: Double = 0
     var offsetMs: Int = 0
     var staggerMs: Int = 0
+
+    static let defaultHour = 13
+
+    /// Next 13:00:00 (today if still ahead, otherwise tomorrow).
+    static func defaultTime(from now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        var comps = cal.dateComponents([.year, .month, .day], from: now)
+        comps.hour = defaultHour
+        comps.minute = 0
+        comps.second = 0
+        let today = cal.date(from: comps) ?? now
+        if today > now.addingTimeInterval(5) { return today }
+        return cal.date(byAdding: .day, value: 1, to: today) ?? today
+    }
 
     static func nextMinute() -> Date {
         let now = Date()

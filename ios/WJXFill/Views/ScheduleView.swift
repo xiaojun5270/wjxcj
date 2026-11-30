@@ -24,6 +24,7 @@ struct ScheduleView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .tabScrollBehavior()
             .background(AppBackground())
             .navigationTitle("定时填报")
             .alert("无法启动", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
@@ -35,7 +36,7 @@ struct ScheduleView: View {
     }
 
     private var countdownCard: some View {
-        return GlassCard(tint: manager.scheduleArmed ? .orange : nil) {
+        GlassCard(tint: manager.scheduleArmed ? .orange : nil) {
             VStack(spacing: 8) {
                 Text(manager.scheduleArmed ? (manager.schedulePreOpened ? "已预热，等待准点刷新" : "定时已启动") : "定时未启动")
                     .font(.subheadline.weight(.medium))
@@ -43,9 +44,20 @@ struct ScheduleView: View {
                 CountdownText(target: manager.fireAt)
                     .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(manager.scheduleArmed ? AnyShapeStyle(LinearGradient(colors: [.orange, .pink], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(HierarchicalShapeStyle.primary))
-                Text("目标 \(manager.fireAt.formatted(.dateTime.month().day().hour().minute().second()))")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    HStack(spacing: 4) {
+                        Text("当前").foregroundStyle(.secondary)
+                        ClockText().fontWeight(.medium)
+                    }
+                    Text("·").foregroundStyle(.tertiary)
+                    HStack(spacing: 4) {
+                        Text("开始填写").foregroundStyle(.secondary)
+                        Text(TimeFormat.startLabel(manager.fireAt))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(manager.scheduleArmed ? Color.orange : Color.indigo)
+                    }
+                }
+                .font(.footnote.monospacedDigit())
                 if !manager.scheduleSummary.isEmpty {
                     Label(manager.scheduleSummary, systemImage: "checkmark.circle.fill")
                         .font(.footnote)
@@ -61,10 +73,11 @@ struct ScheduleView: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader("开放时间", symbol: "clock")
-                DatePicker("目标时间", selection: schedule.targetAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                DatePicker("开始填写时间", selection: schedule.targetAt, displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.compact)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        Chip(title: "13:00整") { store.schedule.targetAt = ScheduleConfig.defaultTime() }
                         Chip(title: "+10秒") { shift(10) }
                         Chip(title: "+30秒") { shift(30) }
                         Chip(title: "+1分") { shift(60) }
@@ -92,17 +105,7 @@ struct ScheduleView: View {
                     .buttonStyle(.glass)
                     .controlSize(.small)
                 }
-                HStack {
-                    TextField("问卷网址", text: schedule.url)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .font(.callout.monospaced())
-                    Button("同工作台", systemImage: "arrow.down.doc") { store.schedule.url = store.targetURL }
-                        .labelStyle(.iconOnly)
-                }
-                .padding(12)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                URLField(text: schedule.url, showWorkspaceOption: true)
 
                 ProfilePickerGrid(selection: Binding(
                     get: { Set(store.schedule.profileIds) },

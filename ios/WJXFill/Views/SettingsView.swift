@@ -75,6 +75,7 @@ struct SettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .tabScrollBehavior()
             .background(AppBackground())
             .navigationTitle("设置")
         }
@@ -102,6 +103,7 @@ struct KeywordsEditor: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(AppBackground())
         .navigationTitle("识别关键词")
         .onAppear { load(store.settings.customKeywords) }
@@ -204,6 +206,7 @@ struct SavedURLsView: View {
                 .disabled(url.normalizedURL.isEmpty)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("常用问卷")
     }
 }

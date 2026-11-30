@@ -54,6 +54,7 @@ final class SessionManager {
             log(.error, "系统", "无效的网址：\(url)")
             return nil
         }
+        store.rememberURL(u.absoluteString)
         if let old = session(for: profile.id) { close(old) }
         let s = FormSession(profile: profile, url: u, held: held, autoSubmit: autoSubmit,
                             submitDelayMs: delayMs, submitJitterMs: jitterMs, manager: self)
@@ -103,6 +104,7 @@ final class SessionManager {
         if fireAt <= Date() { return "目标时间必须晚于当前时间" }
         if s.profileIds.compactMap({ store.profile($0) }).isEmpty { return "请至少选择一个名单" }
         if URL(string: s.url.normalizedURL)?.host == nil { return "请填写有效的问卷网址" }
+        store.rememberURL(s.url)
         scheduleArmed = true
         schedulePreOpened = false
         fired = false

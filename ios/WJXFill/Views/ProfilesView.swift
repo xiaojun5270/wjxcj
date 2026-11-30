@@ -48,6 +48,7 @@ struct ProfilesView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .tabScrollBehavior()
             .background(AppBackground())
             .searchable(text: $search, prompt: "搜索姓名 / 工号 / 邮箱")
             .navigationTitle("名单")
@@ -142,6 +143,7 @@ struct ProfileEditor: View {
                     Toggle("启用", isOn: $profile.enabled)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(isNew ? "新增名单" : "编辑名单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

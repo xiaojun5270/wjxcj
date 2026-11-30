@@ -4,6 +4,7 @@ import SwiftUI
 struct WJXFillApp: App {
     @State private var store: AppStore
     @State private var manager: SessionManager
+    @State private var chrome = ChromeState()
 
     init() {
         let s = AppStore()
@@ -18,6 +19,7 @@ struct WJXFillApp: App {
             RootView()
                 .environment(store)
                 .environment(manager)
+                .environment(chrome)
                 .tint(.indigo)
         }
         .onChange(of: scenePhase) { _, phase in

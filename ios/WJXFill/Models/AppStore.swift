@@ -9,6 +9,7 @@ final class AppStore {
     var settings: AppSettings { didSet { markDirty("settings") } }
     var targetURL: String { didSet { markDirty("targetURL") } }
     var schedule: ScheduleConfig { didSet { markDirty("schedule") } }
+    var recentURLs: [String] { didSet { markDirty("recentURLs") } }
 
     @ObservationIgnored private var dirty: Set<String> = []
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -20,8 +21,27 @@ final class AppStore {
         targetURL = UserDefaults.standard.string(forKey: "targetURL") ?? Defaults.targetURL
         var sched: ScheduleConfig = AppStore.load("schedule") ?? ScheduleConfig()
         if sched.profileIds.isEmpty { sched.profileIds = Array(Defaults.profiles.prefix(3).map(\.id)) }
-        if sched.targetAt < Date() { sched.targetAt = ScheduleConfig.nextMinute() }
+        let migrated = UserDefaults.standard.bool(forKey: "migratedDefault1300")
+        if sched.targetAt < Date() || !migrated { sched.targetAt = ScheduleConfig.defaultTime() }
+        UserDefaults.standard.set(true, forKey: "migratedDefault1300")
         schedule = sched
+        recentURLs = AppStore.load("recentURLs") ?? []
+    }
+
+    /// Most-recent-first history used by the address dropdown.
+    func rememberURL(_ url: String) {
+        let n = url.normalizedURL
+        guard !n.isEmpty else { return }
+        if recentURLs.first == n { return }
+        var next = recentURLs.filter { $0 != n }
+        next.insert(n, at: 0)
+        recentURLs = Array(next.prefix(10))
+    }
+
+    func saveAsFavorite(_ url: String) {
+        let n = url.normalizedURL
+        guard !n.isEmpty, !savedURLs.contains(where: { $0.url == n }) else { return }
+        savedURLs.append(SavedURL(name: URL(string: n)?.host() ?? "问卷", url: n))
     }
 
     var enabledProfiles: [Profile] { profiles.filter(\.enabled) }
@@ -104,6 +124,7 @@ final class AppStore {
             case "savedURLs": save(savedURLs, key)
             case "settings": save(settings, key)
             case "schedule": save(schedule, key)
+            case "recentURLs": save(recentURLs, key)
             case "targetURL": UserDefaults.standard.set(targetURL, forKey: key)
             default: break
             }

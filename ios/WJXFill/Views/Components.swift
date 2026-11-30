@@ -48,7 +48,7 @@ extension View {
 struct ClockText: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Text(ctx.date.formatted(date: .omitted, time: .standard))
+            Text(TimeFormat.clock(ctx.date))
         }
     }
 }
