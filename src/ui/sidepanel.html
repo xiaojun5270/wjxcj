@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能表单多开助手 · 侧边栏</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body data-mode="sidepanel">
+  <div id="app" class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="14" height="18" rx="3"></rect>
+            <path d="M8 8h6M8 12h6M8 16h3"></path>
+            <circle cx="18" cy="17" r="4" fill="#10B981" stroke="#fff" stroke-width="1.6"></circle>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">智能表单多开助手</div>
+          <div class="brand-sub" id="headerModeBadge">1页1内置 · 定时提交</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="btnThemeToggle" title="切换主题">🌙</button>
+        <button class="icon-btn" id="btnOpenSidePanel" title="侧边栏">◫</button>
+        <button class="icon-btn" id="btnOpenDashboard" title="工作台">⤢</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-tab="workspace" role="tab">⚡ 工作台</button>
+      <button class="nav-tab" data-tab="schedule" role="tab">⏰ 定时 <span class="live-dot hidden" id="navScheduleDot"></span></button>
+      <button class="nav-tab" data-tab="profiles" role="tab">👤 内置 <span class="tab-count" id="navProfileCount">0</span></button>
+      <button class="nav-tab" data-tab="settings" role="tab">🔗 设置</button>
+    </nav>
+
+    <div id="staleSwBanner" class="stale-sw-banner hidden">
+      <span>⚠ 插件已更新，请重载生效</span>
+      <button class="btn btn-xs btn-primary" id="btnReloadExtensionNow">🔄 重载</button>
+    </div>
+
+    <div id="globalScheduleBanner" class="global-schedule-banner hidden">
+      <div class="global-schedule-text" id="globalScheduleText">⏰ 定时运行中</div>
+      <button class="btn btn-xs btn-ghost-light" id="btnGlobalCancelSchedule">取消</button>
+    </div>
+
+    <div id="runnerWindowBar" class="runner-window-bar hidden">
+      <div class="runner-window-text" id="runnerWindowText">🪟 后台窗口运行中</div>
+      <div class="btn-group">
+        <button class="btn btn-xs btn-secondary" id="btnShowRunnerWin">显示</button>
+        <button class="btn btn-xs btn-ghost" id="btnMinRunnerWin">最小化</button>
+        <button class="btn btn-xs btn-danger-ghost" id="btnCloseRunnerWin">关闭</button>
+      </div>
+    </div>
+
+    <main class="app-main">
+      <!-- TAB 1: WORKSPACE -->
+      <section id="tab-workspace" class="tab-panel active">
+        <div class="workspace-grid">
+          <div class="workspace-col">
+            <!-- Current Tab Card -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">当前页面</div>
+                <div id="activeRuleBadge" class="status-pill neutral">检测中...</div>
+              </div>
+              <div class="active-url-row">
+                <div class="active-page-info">
+                  <div class="active-page-title" id="activeTabTitle">读取中...</div>
+                  <div class="active-page-url" id="activeTabUrl">-</div>
+                </div>
+                <button class="btn btn-xs btn-ghost hidden" id="btnAddCurrentUrl">+ 加规则</button>
+              </div>
+
+              <div id="activeCountdownBanner" class="countdown-banner hidden">
+                <div class="countdown-banner-info">
+                  <span id="activeCountdownText">⏳ 活动倒计时中</span>
+                </div>
+                <div class="btn-group">
+                  <button class="btn btn-xs btn-secondary" id="btnToggleActiveCountdown">暂停</button>
+                  <button class="btn btn-xs btn-primary" id="btnReloadActiveNow">刷新</button>
+                </div>
+              </div>
+
+              <div class="bind-box">
+                <label class="field-label-sm" for="activeTabProfileSelect">当前页绑定</label>
+                <div class="bind-select-row">
+                  <select id="activeTabProfileSelect" class="input select-sm"></select>
+                  <button class="btn btn-sm btn-ghost" id="btnUnbindActive">解绑</button>
+                </div>
+              </div>
+
+              <div class="detect-box">
+                <div class="detect-head">
+                  <span>字段识别</span>
+                  <span class="muted" id="detectSummary">未扫描</span>
+                </div>
+                <div class="detect-chips" id="detectChips">
+                  <div class="detect-chip missing"><span>工号</span><small>未扫描</small></div>
+                  <div class="detect-chip missing"><span>姓名</span><small>未扫描</small></div>
+                  <div class="detect-chip missing"><span>邮箱</span><small>未扫描</small></div>
+                </div>
+              </div>
+
+              <div class="action-row">
+                <button class="btn btn-primary flex-1" id="btnFillActiveNow">✨ 填写</button>
+                <button class="btn btn-emerald" id="btnFillAndSubmitActive" title="智能填写并自动点击提交">🚀 填并提交</button>
+                <button class="btn btn-secondary" id="btnClearActive" title="清空已自动填充的字段">🧹</button>
+                <button class="btn btn-secondary" id="btnRescanActive" title="重新扫描页面字段">🔄</button>
+              </div>
+            </div>
+
+            <!-- Multi-Open Card -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">批量多开 (1页1人)</div>
+                <span class="badge-soft" id="freeProfileCountBadge">0 空闲</span>
+              </div>
+
+              <div class="form-group-compact">
+                <label class="field-label-sm" for="multiLaunchRuleSelect">目标地址</label>
+                <select id="multiLaunchRuleSelect" class="input select-sm"></select>
+                <input id="multiLaunchUrlInput" class="input input-sm mt-6" type="url" placeholder="https://v.wjx.cn/vm/tghWxdt.aspx" />
+              </div>
+
+              <div class="multi-select-head">
+                <span class="field-label-sm">勾选名单</span>
+                <div class="mini-links">
+                  <button class="link-btn" id="btnSelectFreeProfiles">选空闲</button>
+                  <button class="link-btn" id="btnSelectAllProfiles">全选</button>
+                  <button class="link-btn" id="btnSelectNoneProfiles">清空</button>
+                </div>
+              </div>
+
+              <div class="multi-profile-list" id="multiProfileList"></div>
+
+              <div class="checkbox-stack mt-8">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="chkOpenInBackground" checked />
+                  <span>后台打开</span>
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="chkMultiUseMinimizedWindow" />
+                  <span>独立最小化窗口打开</span>
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="chkMultiAutoSubmit" />
+                  <span>填完自动提交</span>
+                </label>
+              </div>
+
+              <div id="multiDelayBox" class="delay-box hidden mt-6">
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label for="multiSubmitDelaySec">延时提交（秒）</label>
+                    <input id="multiSubmitDelaySec" class="input input-sm mono-input" type="number" min="0" max="300" step="0.5" value="2" />
+                  </div>
+                  <div class="form-field">
+                    <label for="multiSubmitJitterSec">随机抖动</label>
+                    <select id="multiSubmitJitterSec" class="input select-sm">
+                      <option value="0">0 秒</option>
+                      <option value="1">+0~1 秒</option>
+                      <option value="2">+0~2 秒</option>
+                      <option value="3">+0~3 秒</option>
+                      <option value="5">+0~5 秒</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="quick-time-chips mt-6">
+                  <button class="chip-btn" data-multi-delay="0.5">0.5秒</button>
+                  <button class="chip-btn" data-multi-delay="2">2秒</button>
+                  <button class="chip-btn" data-multi-delay="3">3秒</button>
+                  <button class="chip-btn" data-multi-delay="5">5秒</button>
+                  <button class="chip-btn" data-multi-delay="8">8秒</button>
+                </div>
+              </div>
+
+              <button class="btn btn-gradient w-full mt-10" id="btnLaunchMultiTabs">🚀 一键多开页面（0 个）</button>
+            </div>
+          </div>
+
+          <!-- Bound Tabs Monitor -->
+          <div class="workspace-col">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">已绑定页面 <span class="count-pill" id="boundTabsCount">0</span></div>
+                <div class="mini-links">
+                  <button class="link-btn" id="btnRefillAllBound">全部重填</button>
+                  <button class="link-btn danger" id="btnUnbindAll">清空</button>
+                </div>
+              </div>
+              <div id="boundTabsList" class="bound-tabs-list">
+                <div class="empty-state">暂无已绑定页面</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SCHEDULE -->
+      <section id="tab-schedule" class="tab-panel">
+        <div class="workspace-grid">
+          <div class="workspace-col">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">⏰ 定时任务</div>
+                <span id="schedStatusPill" class="status-pill neutral">未启动</span>
+              </div>
+
+              <div class="form-field">
+                <label for="schedDateTime">触发时间</label>
+                <input id="schedDateTime" class="input input-sm mono-input" type="datetime-local" step="1" />
+              </div>
+
+              <div class="quick-time-chips mt-6">
+                <button class="chip-btn" data-quick-sec="10">+10秒</button>
+                <button class="chip-btn" data-quick-sec="30">+30秒</button>
+                <button class="chip-btn" data-quick-sec="60">+1分</button>
+                <button class="chip-btn" data-quick-sec="300">+5分</button>
+                <button class="chip-btn" data-quick-align="minute">整分</button>
+                <button class="chip-btn" data-quick-align="hour">整点</button>
+              </div>
+
+              <div class="form-field mt-10">
+                <label for="schedMode">执行方式</label>
+                <select id="schedMode" class="input select-sm">
+                  <option value="preopen_then_refresh">提前预热 → 到点刷新（推荐）</option>
+                  <option value="refresh_bound_only">仅刷新已绑定页</option>
+                  <option value="active_tab">仅刷新当前页面并填报</option>
+                </select>
+              </div>
+
+              <div class="form-field mt-8" id="schedPreOpenWrap">
+                <label for="schedPreOpenLeadSec">预热时机</label>
+                <select id="schedPreOpenLeadSec" class="input select-sm">
+                  <option value="-1">立即提前打开</option>
+                  <option value="15">提前 15 秒</option>
+                  <option value="30" selected>提前 30 秒（推荐）</option>
+                  <option value="60">提前 60 秒</option>
+                  <option value="120">提前 2 分钟</option>
+                  <option value="0">不预热（到点新开）</option>
+                </select>
+              </div>
+
+              <div class="form-field mt-8" id="schedUrlFieldWrap">
+                <label for="schedUrlRuleSelect">目标地址</label>
+                <select id="schedUrlRuleSelect" class="input select-sm"></select>
+                <input id="schedUrlInput" class="input input-sm mt-6" type="url" placeholder="https://v.wjx.cn/vm/tghWxdt.aspx" />
+              </div>
+
+              <div class="form-grid-2 mt-8">
+                <div class="form-field">
+                  <label for="schedOffsetMs">时间微调</label>
+                  <select id="schedOffsetMs" class="input select-sm">
+                    <option value="-200">-200 ms (提前)</option>
+                    <option value="0">0 ms (准点触发)</option>
+                    <option value="200">+200 ms (防早刷)</option>
+                    <option value="500">+500 ms (稳妥)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="schedStaggerMs">页间错峰</label>
+                  <select id="schedStaggerMs" class="input select-sm">
+                    <option value="0">0 ms (同时触发)</option>
+                    <option value="150">150 ms / 页</option>
+                    <option value="300">300 ms / 页</option>
+                    <option value="1000">1000 ms / 页 (1秒错峰)</option>
+                    <option value="3000">3000 ms / 页 (3秒错峰)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="multi-select-head mt-10">
+                <span class="field-label-sm">预设名单</span>
+                <div class="mini-links">
+                  <button class="link-btn" id="btnSchedSelectAll">全选</button>
+                  <button class="link-btn" id="btnSchedSelectNone">清空</button>
+                </div>
+              </div>
+              <div class="multi-profile-list" id="schedProfileList"></div>
+
+              <div class="checkbox-stack mt-8">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="schedAutoSubmit" checked />
+                  <span><strong>填完自动提交</strong></span>
+                </label>
+                <div id="schedDelayBox" class="delay-box">
+                  <div class="form-grid-2">
+                    <div class="form-field">
+                      <label for="schedSubmitDelaySec">延时提交 (秒)</label>
+                      <input id="schedSubmitDelaySec" class="input input-sm mono-input" type="number" min="0" max="300" step="0.5" value="0.5" />
+                    </div>
+                    <div class="form-field">
+                      <label for="schedSubmitJitterSec">随机抖动</label>
+                      <select id="schedSubmitJitterSec" class="input select-sm">
+                        <option value="0">0 秒</option>
+                        <option value="1">+0~1 秒</option>
+                        <option value="2">+0~2 秒</option>
+                        <option value="3">+0~3 秒</option>
+                        <option value="5">+0~5 秒</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="quick-time-chips mt-6">
+                    <button class="chip-btn" data-sched-delay="0">立即</button>
+                    <button class="chip-btn" data-sched-delay="1">1秒</button>
+                    <button class="chip-btn" data-sched-delay="2">2秒</button>
+                    <button class="chip-btn" data-sched-delay="3">3秒</button>
+                    <button class="chip-btn" data-sched-delay="5">5秒</button>
+                    <button class="chip-btn" data-sched-delay="8">8秒</button>
+                    <button class="chip-btn" data-sched-delay="10">10秒</button>
+                  </div>
+                </div>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="schedUseMinimizedWindow" checked />
+                  <span><strong>独立最小化窗口执行</strong>（遇验证弹回）</span>
+                </label>
+                                <label class="checkbox-row">
+                  <input type="checkbox" id="schedOpenInBackground" checked />
+                  <span>后台静默打开</span>
+                </label>
+              </div>
+
+              <div class="action-row mt-10">
+                <button class="btn btn-gradient flex-1" id="btnStartSchedule">⏰ 启动定时</button>
+                <button class="btn btn-danger-ghost hidden" id="btnCancelSchedule">取消</button>
+                <button class="btn btn-secondary" id="btnPreOpenNow" title="现在就提前打开预设名单网页完成缓存预热">🔥 预开</button>
+                <button class="btn btn-secondary" id="btnRunScheduleNow" title="立即执行一次刷新、填表与提交流程">▶ 试跑</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="workspace-col">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">任务进度</div>
+                <span class="muted" id="schedLastRunTime"></span>
+              </div>
+              <div class="schedule-clock-box" id="schedClockBox">
+                <div class="clock-label" id="schedClockLabel">未启动定时</div>
+                <div class="clock-digits" id="schedClockDigits">--:--:--</div>
+                <div class="clock-sub" id="schedClockSub">设好时间启动，到点自动执行</div>
+              </div>
+              <div class="sched-summary mt-8 hidden" id="schedLastSummary"></div>
+              <div class="field-label-sm mt-10">关联页面</div>
+              <div id="schedBoundMonitor" class="bound-tabs-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PROFILES -->
+      <section id="tab-profiles" class="tab-panel">
+        <div class="card">
+          <div class="toolbar-row">
+            <input id="profileSearchInput" class="input input-sm flex-1" type="search" placeholder="搜索姓名 / 工号 / 邮箱..." />
+            <button class="btn btn-sm btn-primary" id="btnToggleNewProfile">+ 新增</button>
+            <button class="btn btn-sm btn-secondary" id="btnToggleImportDrawer">导入/导出</button>
+          </div>
+
+          <div id="profileFormDrawer" class="drawer hidden">
+            <div class="drawer-title" id="profileFormTitle">新增内置</div>
+            <input type="hidden" id="editProfileId" />
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label>姓名 *</label>
+                <input id="pfName" class="input input-sm" type="text" placeholder="例如：张三" />
+              </div>
+              <div class="form-field">
+                <label>工号 *</label>
+                <input id="pfEmployeeId" class="input input-sm" type="text" placeholder="例如：E10008" />
+              </div>
+              <div class="form-field">
+                <label>邮箱</label>
+                <input id="pfEmail" class="input input-sm" type="email" placeholder="例如：zhangsan@company.com" />
+              </div>
+              <div class="form-field">
+                <label>备注标签</label>
+                <input id="pfLabel" class="input input-sm" type="text" placeholder="例如：研发部-主号" />
+              </div>
+            </div>
+            <label class="checkbox-row mt-8">
+              <input type="checkbox" id="pfEnabled" checked />
+              <span>启用该内置</span>
+            </label>
+            <div class="drawer-actions">
+              <button class="btn btn-sm btn-secondary" id="btnCancelProfileForm">取消</button>
+              <button class="btn btn-sm btn-primary" id="btnSaveProfileForm">保存</button>
+            </div>
+          </div>
+
+          <div id="importExportDrawer" class="drawer hidden">
+            <div class="drawer-title">批量导入 / 导出</div>
+            <p class="drawer-desc">每行一条（逗号/制表符/空格分隔）：<code>姓名, 工号, 邮箱, 备注</code></p>
+            <textarea id="bulkImportText" class="input textarea-sm" rows="4" placeholder="陈晨, E20001, chenchen@corp.com, 市场部&#10;周明, E20002, zhouming@corp.com"></textarea>
+            <div class="drawer-actions spread">
+              <div class="btn-group">
+                <button class="btn btn-xs btn-secondary" id="btnExportCsv">导出 CSV</button>
+                <button class="btn btn-xs btn-secondary" id="btnExportJson">导出 JSON</button>
+                <button class="btn btn-xs btn-ghost" id="btnResetDefaultProfiles">恢复默认</button>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-xs btn-secondary" id="btnCloseImportDrawer">收起</button>
+                <button class="btn btn-xs btn-primary" id="btnRunBulkImport">导入</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="profilesList" class="profiles-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: URL RULES & SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-grid">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">自定义 URL</div>
+              <button class="btn btn-xs btn-primary" id="btnToggleNewRule">+ 添加</button>
+            </div>
+
+            <div id="ruleFormDrawer" class="drawer hidden">
+              <div class="drawer-title" id="ruleFormTitle">新增自定义 URL</div>
+              <input type="hidden" id="editRuleId" />
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>规则名称</label>
+                  <input id="rfName" class="input input-sm" type="text" placeholder="例如：活动报名表" />
+                </div>
+                <div class="form-field">
+                  <label>匹配方式</label>
+                  <select id="rfMatchType" class="input select-sm">
+                    <option value="prefix">前缀匹配 (推荐)</option>
+                    <option value="exact">精确匹配</option>
+                    <option value="wildcard">通配符 (*)</option>
+                    <option value="contains">包含关键词</option>
+                    <option value="regex">正则表达式</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-field mt-8">
+                <label>URL 或表达式 *</label>
+                <input id="rfPattern" class="input input-sm" type="text" placeholder="例如：https://v.wjx.cn/vm/tghWxdt.aspx 或 *://*.wjx.cn/*" />
+              </div>
+              <div class="form-field mt-8">
+                <label>默认打开网址（选填）</label>
+                <input id="rfLaunchUrl" class="input input-sm" type="url" placeholder="https://..." />
+              </div>
+              <div class="drawer-actions">
+                <button class="btn btn-sm btn-secondary" id="btnCancelRuleForm">取消</button>
+                <button class="btn btn-sm btn-primary" id="btnSaveRuleForm">保存</button>
+              </div>
+            </div>
+
+            <div id="urlRulesList" class="rules-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">运行策略</div>
+            </div>
+
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">加载自动填表</div>
+                  <div class="setting-desc">命中规则时自动填写</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoFillOnLoad" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">常规填完自动提交</div>
+                  <div class="setting-desc">非定时填完后也提交</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoSubmitAfterFill" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row setting-row-col">
+                <div class="setting-row-top">
+                  <div class="setting-info">
+                    <div class="setting-name">默认延时提交</div>
+                    <div class="setting-desc">填完等待 N 秒再提交</div>
+                  </div>
+                  <div class="inline-unit">
+                    <input id="setAutoSubmitDelaySec" class="input input-sm mono-input input-num-sm" type="number" min="0" max="300" step="0.1" value="0.35" />
+                    <span class="muted">秒</span>
+                  </div>
+                </div>
+                <div class="quick-time-chips mt-6">
+                  <button class="chip-btn" data-set-delay="0.35">0.35秒</button>
+                  <button class="chip-btn" data-set-delay="1">1秒</button>
+                  <button class="chip-btn" data-set-delay="2">2秒</button>
+                  <button class="chip-btn" data-set-delay="3">3秒</button>
+                  <button class="chip-btn" data-set-delay="5">5秒</button>
+                  <button class="chip-btn" data-set-delay="10">10秒</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">默认提交随机抖动</div>
+                  <div class="setting-desc">随机附加 0~N 秒</div>
+                </div>
+                <select id="setAutoSubmitJitterSec" class="input select-sm select-compact">
+                  <option value="0">0 秒 (关闭)</option>
+                  <option value="1">+0~1 秒</option>
+                  <option value="2">+0~2 秒</option>
+                  <option value="3">+0~3 秒</option>
+                  <option value="5">+0~5 秒</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">提交前校验必填</div>
+                  <div class="setting-desc">缺必填项时暂停提交</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setRequireAllRequiredFilled" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">自动勾选隐私框</div>
+                  <div class="setting-desc">自动勾选问卷星协议</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoCheckPrivacyBox" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">验证自动切屏接力</div>
+                  <div class="setting-desc">弹验证切前台并排队</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoFocusCaptchaTab" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">模拟人工点击</div>
+                  <div class="setting-desc">派发完整鼠标点击链</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setSimulateHumanClick" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">控制台日志</div>
+                  <div class="setting-desc">输出至 F12 与日志区</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setDebugLogging" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">倒计时自动进入</div>
+                  <div class="setting-desc">归零后自动刷新进入</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoEnterCountdown" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">倒计时缓冲</div>
+                  <div class="setting-desc">防止本地时钟偏快</div>
+                </div>
+                <select id="setCountdownBufferMs" class="input select-sm select-compact">
+                  <option value="0">0 ms (刷新)</option>
+                  <option value="250">250 ms (推荐)</option>
+                  <option value="600">600 ms (稳妥)</option>
+                  <option value="1000">1000 ms</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">自动点开始作答</div>
+                  <div class="setting-desc">跳过封面开始按钮</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAutoClickCoverStart" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">新页分配策略</div>
+                  <div class="setting-desc">手动开页时的绑定规则</div>
+                </div>
+                <select id="setBindStrategy" class="input select-sm select-compact">
+                  <option value="sequential">智能顺延分配（推荐）</option>
+                  <option value="manual">仅多开与手动绑定</option>
+                  <option value="default">未绑定用默认内置</option>
+                </select>
+              </div>
+
+              <div class="setting-row" id="defaultProfileSettingRow">
+                <div class="setting-info">
+                  <div class="setting-name">默认内置</div>
+                  <div class="setting-desc">兜底使用此配置</div>
+                </div>
+                <select id="setDefaultProfileId" class="input select-sm select-compact"></select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">严格一对一</div>
+                  <div class="setting-desc">同一内置不重复绑多页</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setStrictOneToOne" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">全站启用</div>
+                  <div class="setting-desc">所有网页尝试自动识别</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setAllowAllUrls" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">页面悬浮状态胶囊</div>
+                  <div class="setting-desc">右下角显示状态与操作</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setShowFloatingPill" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">动态 DOM 监听</div>
+                  <div class="setting-desc">支持异步渲染与跳题</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setObserveDynamicDom" /><span class="slider"></span></label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-name">填充延迟</div>
+                  <div class="setting-desc">等待页面初始化</div>
+                </div>
+                <select id="setFillDelayMs" class="input select-sm select-compact">
+                  <option value="0">0 ms (立即)</option>
+                  <option value="180">180 ms (推荐)</option>
+                  <option value="400">400 ms</option>
+                  <option value="800">800 ms</option>
+                </select>
+              </div>
+            </div>
+
+            <details class="keywords-details mt-10">
+              <summary>自定义识别关键词</summary>
+              <div class="keywords-body">
+                <div class="form-field">
+                  <label>姓名补充关键词（逗号分隔）</label>
+                  <input id="kwName" class="input input-sm" type="text" placeholder="姓名,名字,真实姓名..." />
+                </div>
+                <div class="form-field mt-6">
+                  <label>工号补充关键词（逗号分隔）</label>
+                  <input id="kwEmployeeId" class="input input-sm" type="text" placeholder="工号,员工编号,staffid..." />
+                </div>
+                <div class="form-field mt-6">
+                  <label>邮箱补充关键词（逗号分隔）</label>
+                  <input id="kwEmail" class="input input-sm" type="text" placeholder="邮箱,电子邮箱,email..." />
+                </div>
+                <button class="btn btn-xs btn-primary mt-8" id="btnSaveKeywords">保存</button>
+              </div>
+            </details>
+
+            <details class="keywords-details mt-10" id="debugLogsDetails" open>
+              <summary>📋 实时日志</summary>
+              <div class="log-toolbar mt-6">
+                <span class="muted" id="debugLogCount">0 条记录</span>
+                <div class="btn-group">
+                  <button class="btn btn-xs btn-secondary" id="btnRefreshLogs">刷新</button>
+                  <button class="btn btn-xs btn-secondary" id="btnCopyLogs">复制</button>
+                  <button class="btn btn-xs btn-danger-ghost" id="btnClearLogs">清空</button>
+                </div>
+              </div>
+              <div id="debugLogsBox" class="debug-logs-box">暂无日志</div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="toastContainer" class="toast-container"></div>
+  </div>
+  <script src="../shared/defaults.js"></script>
+  <script src="../shared/url-matcher.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

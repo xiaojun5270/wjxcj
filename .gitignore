@@ -1,0 +1,6 @@
+ios/build/
+ios/*.xcodeproj/
+ios/build.log
+out/
+.DS_Store
+xcuserdata/

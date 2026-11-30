@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "智能表单多开填报助手",
+  "version": "1.4.1",
+  "description": "智能识别并自动填写姓名、工号、邮箱，支持自定义URL、多开一对一、定时预热刷新与延时提交。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_popup": "src/ui/popup.html",
+    "default_title": "智能表单多开填报助手",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "src/ui/sidepanel.html"
+  },
+  "options_page": "src/ui/dashboard.html",
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "src/shared/defaults.js",
+        "src/shared/url-matcher.js",
+        "src/content/smart-matcher.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}
