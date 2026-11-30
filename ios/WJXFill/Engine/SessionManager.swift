@@ -81,8 +81,13 @@ final class SessionManager {
     }
 
     func closeAll() {
+        let count = sessions.count
+        guard count > 0 else { return }
         sessions.forEach { $0.teardown() }
         sessions.removeAll()
+        schedulePreOpened = false
+        log(.info, "系统", "已一键关闭 \(count) 个窗口")
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     func refillAll() { sessions.forEach { $0.fillNow() } }

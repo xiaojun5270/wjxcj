@@ -103,6 +103,11 @@ struct SessionDetailView: View {
                             let s = current
                             manager.close(s)
                         }
+                        if manager.sessions.count > 1 {
+                            Button("一键关闭全部窗口（\(manager.sessions.count)）", systemImage: "xmark.circle", role: .destructive) {
+                                manager.closeAll()
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis").font(.headline).frame(width: 40, height: 40)
                     }

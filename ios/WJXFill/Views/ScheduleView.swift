@@ -97,8 +97,14 @@ struct ScheduleView: View {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader("问卷与名单", symbol: "person.2") {
                     Menu {
-                        Button("全选") { store.schedule.profileIds = store.enabledProfiles.map(\.id) }
-                        Button("清空") { store.schedule.profileIds = [] }
+                        Button("全选") {
+                            store.schedule.profileIds = store.enabledProfiles.map(\.id)
+                            store.schedule.hasCustomProfiles = true
+                        }
+                        Button("清空") {
+                            store.schedule.profileIds = []
+                            store.schedule.hasCustomProfiles = true
+                        }
                     } label: {
                         Text("已选 \(store.schedule.profileIds.count)").font(.subheadline.weight(.medium))
                     }
@@ -111,6 +117,7 @@ struct ScheduleView: View {
                     get: { Set(store.schedule.profileIds) },
                     set: { newValue in
                         store.schedule.profileIds = store.enabledProfiles.map(\.id).filter { newValue.contains($0) }
+                        store.schedule.hasCustomProfiles = true
                     }
                 ))
             }
@@ -200,6 +207,17 @@ struct ScheduleView: View {
                     }
                     .buttonStyle(.glass)
                 }
+            }
+            if !manager.sessions.isEmpty {
+                Button(role: .destructive) {
+                    withAnimation(.snappy) { manager.closeAll() }
+                } label: {
+                    Label("一键关闭已打开窗口（\(manager.sessions.count) 个）", systemImage: "xmark.circle.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glass)
+                .tint(.red)
             }
             Text("定时运行时请保持 App 在前台，系统会在后台暂停网页计时。")
                 .font(.caption)

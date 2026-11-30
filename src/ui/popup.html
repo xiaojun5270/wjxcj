@@ -188,7 +188,8 @@
                 <div class="card-title">已绑定页面 <span class="count-pill" id="boundTabsCount">0</span></div>
                 <div class="mini-links">
                   <button class="link-btn" id="btnRefillAllBound">全部重填</button>
-                  <button class="link-btn danger" id="btnUnbindAll">清空</button>
+                  <button class="link-btn" id="btnUnbindAll">仅解绑</button>
+                  <button class="link-btn danger" id="btnCloseAllOpened">一键关闭窗口</button>
                 </div>
               </div>
               <div id="boundTabsList" class="bound-tabs-list">
@@ -344,7 +345,12 @@
                 <div class="clock-sub" id="schedClockSub">设好时间启动，到点自动执行</div>
               </div>
               <div class="sched-summary mt-8 hidden" id="schedLastSummary"></div>
-              <div class="field-label-sm mt-10">关联页面</div>
+              <div class="multi-select-head mt-10">
+                <span class="field-label-sm">关联页面</span>
+                <div class="mini-links">
+                  <button class="link-btn danger" id="btnSchedCloseAllOpened">一键关闭窗口</button>
+                </div>
+              </div>
               <div id="schedBoundMonitor" class="bound-tabs-list"></div>
             </div>
           </div>

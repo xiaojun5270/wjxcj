@@ -1,31 +1,100 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
 final class AppStore {
-    var profiles: [Profile] { didSet { markDirty("profiles") } }
-    var savedURLs: [SavedURL] { didSet { markDirty("savedURLs") } }
-    var settings: AppSettings { didSet { markDirty("settings") } }
-    var targetURL: String { didSet { markDirty("targetURL") } }
-    var schedule: ScheduleConfig { didSet { markDirty("schedule") } }
-    var recentURLs: [String] { didSet { markDirty("recentURLs") } }
+    var profiles: [Profile] { didSet { persistChange("profiles", immediateSnapshot: true) } }
+    var savedURLs: [SavedURL] { didSet { persistChange("savedURLs", immediateSnapshot: true) } }
+    var settings: AppSettings { didSet { persistChange("settings", immediateSnapshot: true) } }
+    var targetURL: String { didSet { persistChange("targetURL", immediateSnapshot: false) } }
+    var schedule: ScheduleConfig { didSet { persistChange("schedule", immediateSnapshot: true) } }
+    var recentURLs: [String] { didSet { persistChange("recentURLs", immediateSnapshot: true) } }
+    var workspaceLaunch: WorkspaceLaunchConfig { didSet { persistChange("workspaceLaunch", immediateSnapshot: true) } }
 
-    @ObservationIgnored private var dirty: Set<String> = []
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var snapshotDirty = false
+    @ObservationIgnored private var snapshotTask: Task<Void, Never>?
+    @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+
+    private struct StoreSnapshot: Codable {
+        var profiles: [Profile]?
+        var savedURLs: [SavedURL]?
+        var settings: AppSettings?
+        var targetURL: String?
+        var schedule: ScheduleConfig?
+        var recentURLs: [String]?
+        var workspaceLaunch: WorkspaceLaunchConfig?
+
+        init(profiles: [Profile], savedURLs: [SavedURL], settings: AppSettings, targetURL: String,
+             schedule: ScheduleConfig, recentURLs: [String], workspaceLaunch: WorkspaceLaunchConfig) {
+            self.profiles = profiles
+            self.savedURLs = savedURLs
+            self.settings = settings
+            self.targetURL = targetURL
+            self.schedule = schedule
+            self.recentURLs = recentURLs
+            self.workspaceLaunch = workspaceLaunch
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            profiles = try? c.decodeIfPresent([Profile].self, forKey: .profiles)
+            savedURLs = try? c.decodeIfPresent([SavedURL].self, forKey: .savedURLs)
+            settings = try? c.decodeIfPresent(AppSettings.self, forKey: .settings)
+            targetURL = try? c.decodeIfPresent(String.self, forKey: .targetURL)
+            schedule = try? c.decodeIfPresent(ScheduleConfig.self, forKey: .schedule)
+            recentURLs = try? c.decodeIfPresent([String].self, forKey: .recentURLs)
+            workspaceLaunch = try? c.decodeIfPresent(WorkspaceLaunchConfig.self, forKey: .workspaceLaunch)
+        }
+    }
 
     init() {
-        profiles = AppStore.load("profiles") ?? Defaults.profiles
-        savedURLs = AppStore.load("savedURLs") ?? Defaults.savedURLs
-        settings = AppStore.load("settings") ?? AppSettings()
-        targetURL = UserDefaults.standard.string(forKey: "targetURL") ?? Defaults.targetURL
-        var sched: ScheduleConfig = AppStore.load("schedule") ?? ScheduleConfig()
-        if sched.profileIds.isEmpty { sched.profileIds = Array(Defaults.profiles.prefix(3).map(\.id)) }
-        let migrated = UserDefaults.standard.bool(forKey: "migratedDefault1300")
-        if sched.targetAt < Date() || !migrated { sched.targetAt = ScheduleConfig.defaultTime() }
-        UserDefaults.standard.set(true, forKey: "migratedDefault1300")
-        schedule = sched
-        recentURLs = AppStore.load("recentURLs") ?? []
+        let snap = AppStore.loadSnapshot()
+
+        let loadedProfiles = snap?.profiles ?? AppStore.load("profiles") ?? Defaults.profiles
+        profiles = loadedProfiles
+        savedURLs = snap?.savedURLs ?? AppStore.load("savedURLs") ?? Defaults.savedURLs
+        settings = snap?.settings ?? AppStore.load("settings") ?? AppSettings()
+        targetURL = snap?.targetURL ?? UserDefaults.standard.string(forKey: "targetURL") ?? Defaults.targetURL
+        recentURLs = snap?.recentURLs ?? AppStore.load("recentURLs") ?? []
+
+        let defaultIds = Array(loadedProfiles.filter(\.enabled).prefix(3).map(\.id))
+
+        let savedSched: ScheduleConfig? = snap?.schedule ?? AppStore.load("schedule")
+        if var sched = savedSched {
+            if !sched.hasCustomProfiles && sched.profileIds.isEmpty {
+                sched.profileIds = defaultIds
+            }
+            sched.targetAt = ScheduleConfig.nextOccurrence(matching: sched.targetAt)
+            schedule = sched
+        } else {
+            var fresh = ScheduleConfig()
+            fresh.profileIds = defaultIds
+            schedule = fresh
+        }
+
+        let savedLaunch: WorkspaceLaunchConfig? = snap?.workspaceLaunch ?? AppStore.load("workspaceLaunch")
+        if var launch = savedLaunch {
+            if !launch.hasCustomSelection && launch.profileIds.isEmpty {
+                launch.profileIds = defaultIds
+            }
+            workspaceLaunch = launch
+        } else {
+            workspaceLaunch = WorkspaceLaunchConfig(profileIds: defaultIds)
+        }
+
+        let nc = NotificationCenter.default
+        let events: [Notification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didEnterBackgroundNotification,
+            UIApplication.willTerminateNotification
+        ]
+        lifecycleObservers = events.map { name in
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flush() }
+            }
+        }
     }
 
     /// Most-recent-first history used by the address dropdown.
@@ -104,31 +173,75 @@ final class AppStore {
         return out
     }
 
-    /// Coalesces rapid edits (typing, steppers) into one write 0.4 s after the last change.
-    private func markDirty(_ key: String) {
-        dirty.insert(key)
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            self?.flush()
+    /// Writes immediately to UserDefaults and persists an atomic JSON snapshot to Application Support
+    /// so settings survive immediate force-quit without relying on async cfprefsd flushing.
+    private func persistChange(_ key: String, immediateSnapshot: Bool) {
+        writeKeyToDefaults(key)
+        snapshotDirty = true
+        snapshotTask?.cancel()
+        snapshotTask = nil
+        if immediateSnapshot {
+            writeSnapshot()
+        } else {
+            snapshotTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                self?.writeSnapshot()
+            }
         }
     }
 
     func flush() {
-        let keys = dirty
-        dirty.removeAll()
-        for key in keys {
-            switch key {
-            case "profiles": save(profiles, key)
-            case "savedURLs": save(savedURLs, key)
-            case "settings": save(settings, key)
-            case "schedule": save(schedule, key)
-            case "recentURLs": save(recentURLs, key)
-            case "targetURL": UserDefaults.standard.set(targetURL, forKey: key)
-            default: break
-            }
+        snapshotTask?.cancel()
+        snapshotTask = nil
+        if snapshotDirty {
+            writeSnapshot()
         }
+    }
+
+    private func writeKeyToDefaults(_ key: String) {
+        switch key {
+        case "profiles": save(profiles, key)
+        case "savedURLs": save(savedURLs, key)
+        case "settings": save(settings, key)
+        case "schedule": save(schedule, key)
+        case "recentURLs": save(recentURLs, key)
+        case "workspaceLaunch": save(workspaceLaunch, key)
+        case "targetURL": UserDefaults.standard.set(targetURL, forKey: key)
+        default: break
+        }
+    }
+
+    private func writeSnapshot() {
+        snapshotDirty = false
+        guard let url = AppStore.snapshotURL() else { return }
+        let snap = StoreSnapshot(
+            profiles: profiles,
+            savedURLs: savedURLs,
+            settings: settings,
+            targetURL: targetURL,
+            schedule: schedule,
+            recentURLs: recentURLs,
+            workspaceLaunch: workspaceLaunch
+        )
+        if let data = try? JSONEncoder().encode(snap) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private static func snapshotURL() -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = base.appendingPathComponent("WJXFill", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("store_v1.json")
+    }
+
+    private static func loadSnapshot() -> StoreSnapshot? {
+        guard let url = snapshotURL(),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(StoreSnapshot.self, from: data)
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {

@@ -2,7 +2,7 @@
   "use strict";
 
   const { DEFAULT_TARGET_URL, cloneDefaults } = window.WJXDefaults;
-  const EXPECTED_SW_VERSION = "1.4.1";
+  const EXPECTED_SW_VERSION = "1.4.2";
   const { resolveRuleLaunchUrl } = window.WJXUrlMatcher;
 
   let appState = {
@@ -29,7 +29,10 @@
   let refreshDebounceTimer = null;
   let pendingRefreshScan = false;
   let draftsRestored = false;
+  let draftsDirty = false;
   let draftSaveTimer = null;
+  let delayInputSaveTimer = null;
+  let keywordsInputSaveTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -60,6 +63,21 @@
     const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
     const pad = (n) => (n < 10 ? "0" + n : String(n));
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  // 若保存的触发时间已过期，保留用户设定的时:分:秒顺延到下一次（今天未过则今天，否则明天）
+  function resolveRestoredDateTimeLocal(rawOrTs) {
+    if (rawOrTs === undefined || rawOrTs === null || rawOrTs === "") return null;
+    const d = rawOrTs instanceof Date ? new Date(rawOrTs.getTime()) : new Date(rawOrTs);
+    if (Number.isNaN(d.getTime())) return null;
+    const now = Date.now();
+    if (d.getTime() > now + 5000) return toDateTimeLocalValue(d);
+    const next = new Date(now);
+    next.setHours(d.getHours(), d.getMinutes(), d.getSeconds(), 0);
+    if (next.getTime() <= now + 5000) {
+      next.setDate(next.getDate() + 1);
+    }
+    return toDateTimeLocalValue(next);
   }
 
   function formatClockTime(ts) {
@@ -328,12 +346,10 @@
     if (!currentLaunchUrlEdited) {
       const defUrl = getDefaultLaunchUrl();
       urlInput.value = defUrl;
-      const matchingOpt = Array.from(ruleSelect.options).find((o) => o.value === defUrl);
-      ruleSelect.value = matchingOpt ? defUrl : "__custom__";
-    } else if (prevSelectedRule) {
-      const hasPrev = Array.from(ruleSelect.options).some((o) => o.value === prevSelectedRule);
-      ruleSelect.value = hasPrev ? prevSelectedRule : "__custom__";
     }
+    const curMultiUrl = (urlInput.value || "").trim();
+    const matchingOpt = Array.from(ruleSelect.options).find((o) => o.value === curMultiUrl && o.value !== "__custom__");
+    ruleSelect.value = matchingOpt ? curMultiUrl : "__custom__";
 
     const boundMap = getBoundProfileTabMap();
     const enabledProfiles = appState.profiles.filter((p) => p.enabled !== false);
@@ -386,7 +402,7 @@
           else selectedMultiProfileIds.delete(pid);
           updateMultiLaunchButtonText();
           chk.closest(".multi-profile-item").classList.toggle("selected", chk.checked);
-          queueDraftSave();
+          queueDraftSave(true);
         });
       });
     }
@@ -550,16 +566,15 @@
 
     if (!hasInitializedSchedForm) {
       hasInitializedSchedForm = true;
-      // 待命中的任务优先显示；否则恢复草稿（过去的时间不恢复，避免启动时被拒绝）
+      // 待命中的任务优先显示；否则恢复草稿（若保存时间已过，保留用户设定的时分秒顺延到下一次）
       const sfDraft = (!isArmed && (appState.uiDrafts || {}).scheduleForm) || null;
-      const pick = (draftVal, fallback) => (sfDraft && draftVal !== undefined && draftVal !== null && draftVal !== "") ? draftVal : fallback;
-      let schedDtValue = toDateTimeLocalValue(
-        task.targetAt && task.targetAt > Date.now() ? new Date(task.targetAt) : new Date(Date.now() + 60000)
-      );
-      if (sfDraft && sfDraft.targetTimeInput) {
-        const ts = new Date(sfDraft.targetTimeInput).getTime();
-        if (!Number.isNaN(ts) && ts > Date.now()) schedDtValue = sfDraft.targetTimeInput;
-      }
+      const pick = (draftVal, fallback) => (
+        sfDraft && draftVal !== undefined && draftVal !== null && draftVal !== "" && !Number.isNaN(draftVal)
+      ) ? draftVal : fallback;
+      const schedDtValue =
+        (sfDraft && resolveRestoredDateTimeLocal(sfDraft.targetTimeInput)) ||
+        resolveRestoredDateTimeLocal(task.targetAt || task.targetTimeInput) ||
+        toDateTimeLocalValue(new Date(Date.now() + 60000));
       $("schedDateTime").value = schedDtValue;
       const normMode = (task.mode === "active_tab" || task.mode === "refresh_bound_only") ? task.mode : "preopen_then_refresh";
       $("schedMode").value = pick(sfDraft && sfDraft.mode, normMode);
@@ -611,9 +626,12 @@
     const enabledProfiles = appState.profiles.filter((p) => p.enabled !== false);
     if (!hasInitializedSchedSelection) {
       hasInitializedSchedSelection = true;
-      const savedIds = Array.isArray(task.profileIds) && task.profileIds.length
-        ? task.profileIds
-        : enabledProfiles.map((p) => p.id);
+      const sfDraft = (!isArmed && (appState.uiDrafts || {}).scheduleForm) || null;
+      const savedIds = (sfDraft && Array.isArray(sfDraft.profileIds))
+        ? sfDraft.profileIds
+        : (Array.isArray(task.profileIds) && task.profileIds.length
+          ? task.profileIds
+          : enabledProfiles.map((p) => p.id));
       savedIds.forEach((id) => {
         if (appState.profiles.some((p) => p.id === id)) selectedSchedProfileIds.add(id);
       });
@@ -649,7 +667,7 @@
           if (chk.checked) selectedSchedProfileIds.add(pid);
           else selectedSchedProfileIds.delete(pid);
           chk.closest(".multi-profile-item").classList.toggle("selected", chk.checked);
-          queueDraftSave();
+          queueDraftSave(true);
         });
       });
     }
@@ -1064,50 +1082,120 @@
     }, delayMs === undefined ? 150 : delayMs);
   }
 
-  // 表单草稿防抖落盘：定时表单与多开选项原本只在"启动定时/一键多开"时保存，
-  // 其余改动只存在页面内存，重开面板就丢。草稿与已保存的任务互不覆盖。
+  // 表单草稿持久化：直接写入 chrome.storage.local，关闭弹窗时不受 Service Worker 通信中断影响。
+  // 离散操作（勾选、下拉、按钮）立即落盘；文本输入短防抖并在 pagehide/visibilitychange 时强制落盘。
   function flushDraftSave() {
-    if (!draftSaveTimer) return;
-    clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-    persistDraftsNow();
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    if (draftsDirty) {
+      persistDraftsNow();
+    }
+    if (delayInputSaveTimer) {
+      clearTimeout(delayInputSaveTimer);
+      delayInputSaveTimer = null;
+      const delayEl = $("setAutoSubmitDelaySec");
+      if (delayEl) {
+        const sec = Math.max(0, Math.min(300, Number(delayEl.value) || 0));
+        saveSettingsDirect({ autoSubmitDelayMs: Math.round(sec * 1000) });
+      }
+    }
+    if (keywordsInputSaveTimer) {
+      clearTimeout(keywordsInputSaveTimer);
+      keywordsInputSaveTimer = null;
+      saveKeywordsDirect();
+    }
   }
 
-  function queueDraftSave() {
-    if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  function queueDraftSave(immediate) {
+    draftsDirty = true;
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    if (immediate) {
+      persistDraftsNow();
+      return;
+    }
     draftSaveTimer = setTimeout(() => {
       draftSaveTimer = null;
       persistDraftsNow();
-    }, 400);
+    }, 120);
+  }
+
+  function collectDraftsPayload() {
+    const multiOpen = {
+      profileIds: appState.profiles.filter((p) => selectedMultiProfileIds.has(p.id)).map((p) => p.id),
+      autoSubmit: $("chkMultiAutoSubmit").checked,
+      submitDelaySec: Number($("multiSubmitDelaySec").value) || 0,
+      submitJitterSec: Number($("multiSubmitJitterSec").value) || 0,
+      launchUrl: ($("multiLaunchUrlInput").value || "").trim()
+    };
+    const rawPreLead = Number($("schedPreOpenLeadSec").value);
+    const scheduleForm = {
+      targetTimeInput: ($("schedDateTime").value || "").trim(),
+      mode: $("schedMode").value,
+      preOpenLeadSec: Number.isNaN(rawPreLead) ? 30 : rawPreLead,
+      url: ($("schedUrlInput").value || "").trim(),
+      offsetMs: Number($("schedOffsetMs").value) || 0,
+      staggerMs: Number($("schedStaggerMs").value) || 0,
+      autoSubmit: $("schedAutoSubmit").checked,
+      submitDelaySec: Number($("schedSubmitDelaySec").value) || 0,
+      submitJitterSec: Number($("schedSubmitJitterSec").value) || 0,
+      useMinimizedWindow: $("schedUseMinimizedWindow").checked,
+      openInBackground: $("schedOpenInBackground").checked,
+      profileIds: appState.profiles.filter((p) => selectedSchedProfileIds.has(p.id)).map((p) => p.id)
+    };
+    return { multiOpen, scheduleForm };
   }
 
   async function persistDraftsNow() {
-    {
-      try {
-        const multiOpen = {
-          profileIds: appState.profiles.filter((p) => selectedMultiProfileIds.has(p.id)).map((p) => p.id),
-          autoSubmit: $("chkMultiAutoSubmit").checked,
-          submitDelaySec: Number($("multiSubmitDelaySec").value) || 0,
-          submitJitterSec: Number($("multiSubmitJitterSec").value) || 0,
-          launchUrl: ($("multiLaunchUrlInput").value || "").trim()
-        };
-        const scheduleForm = {
-          targetTimeInput: ($("schedDateTime").value || "").trim(),
-          mode: $("schedMode").value,
-          preOpenLeadSec: Number($("schedPreOpenLeadSec").value),
-          url: ($("schedUrlInput").value || "").trim(),
-          offsetMs: Number($("schedOffsetMs").value) || 0,
-          staggerMs: Number($("schedStaggerMs").value) || 0,
-          autoSubmit: $("schedAutoSubmit").checked,
-          submitDelaySec: Number($("schedSubmitDelaySec").value) || 0,
-          submitJitterSec: Number($("schedSubmitJitterSec").value) || 0,
-          useMinimizedWindow: $("schedUseMinimizedWindow").checked,
-          openInBackground: $("schedOpenInBackground").checked,
-          profileIds: appState.profiles.filter((p) => selectedSchedProfileIds.has(p.id)).map((p) => p.id)
-        };
-        await sendBg({ type: "SAVE_UI_DRAFTS", drafts: { multiOpen, scheduleForm } });
-      } catch (_e) {}
+    if (!draftsRestored || !hasInitializedMultiSelection || !hasInitializedSchedForm || !hasInitializedSchedSelection) {
+      return;
     }
+    draftsDirty = false;
+    try {
+      const next = {
+        ...(appState.uiDrafts && typeof appState.uiDrafts === "object" ? appState.uiDrafts : {}),
+        ...collectDraftsPayload()
+      };
+      appState.uiDrafts = next;
+      if (chrome.storage && chrome.storage.local) {
+        await chrome.storage.local.set({ uiDrafts: next });
+      } else {
+        await sendBg({ type: "SAVE_UI_DRAFTS", drafts: next });
+      }
+    } catch (_e) {}
+  }
+
+  async function saveSettingsDirect(partial) {
+    try {
+      const merged = {
+        ...(appState.settings || {}),
+        ...partial,
+        customKeywords: {
+          ...((appState.settings && appState.settings.customKeywords) || {}),
+          ...(partial.customKeywords || {})
+        }
+      };
+      appState.settings = merged;
+      if (chrome.storage && chrome.storage.local) {
+        await chrome.storage.local.set({ settings: merged });
+      }
+      sendBg({ type: "SAVE_SETTINGS", settings: partial }).catch(() => {});
+    } catch (_e) {}
+  }
+
+  function saveKeywordsDirect() {
+    const splitList = (val) => val.split(/[,，\n]+/).map((s) => s.trim()).filter(Boolean);
+    return saveSettingsDirect({
+      customKeywords: {
+        name: splitList($("kwName").value),
+        employeeId: splitList($("kwEmployeeId").value),
+        email: splitList($("kwEmail").value)
+      }
+    });
   }
 
   // 首轮刷新后，把草稿里的多开选项恢复到未初始化的控件上
@@ -1379,30 +1467,35 @@
       } else {
         $("multiLaunchUrlInput").focus();
       }
-      queueDraftSave();
+      queueDraftSave(true);
     });
     $("multiLaunchUrlInput").addEventListener("input", () => {
       currentLaunchUrlEdited = true;
-      queueDraftSave();
+      const val = ($("multiLaunchUrlInput").value || "").trim();
+      const sel = $("multiLaunchRuleSelect");
+      const hasMatch = Array.from(sel.options).some((o) => o.value === val && o.value !== "__custom__");
+      sel.value = hasMatch ? val : "__custom__";
+      queueDraftSave(false);
     });
+    $("multiLaunchUrlInput").addEventListener("change", () => queueDraftSave(true));
 
     $("btnSelectFreeProfiles").addEventListener("click", () => {
       const boundMap = getBoundProfileTabMap();
       selectedMultiProfileIds.clear();
       appState.profiles.filter((p) => p.enabled !== false && !boundMap.has(p.id)).forEach((p) => selectedMultiProfileIds.add(p.id));
       renderMultiOpenSection();
-      queueDraftSave();
+      queueDraftSave(true);
     });
     $("btnSelectAllProfiles").addEventListener("click", () => {
       selectedMultiProfileIds.clear();
       appState.profiles.filter((p) => p.enabled !== false).forEach((p) => selectedMultiProfileIds.add(p.id));
       renderMultiOpenSection();
-      queueDraftSave();
+      queueDraftSave(true);
     });
     $("btnSelectNoneProfiles").addEventListener("click", () => {
       selectedMultiProfileIds.clear();
       renderMultiOpenSection();
-      queueDraftSave();
+      queueDraftSave(true);
     });
 
     $("chkOpenInBackground").addEventListener("change", async (e) => {
@@ -1414,27 +1507,35 @@
 
     $("chkMultiAutoSubmit").addEventListener("change", (e) => {
       $("multiDelayBox").classList.toggle("hidden", !e.target.checked);
-      queueDraftSave();
+      queueDraftSave(true);
     });
 
     document.querySelectorAll("[data-multi-delay]").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("multiSubmitDelaySec").value = btn.getAttribute("data-multi-delay");
-        queueDraftSave();
+        queueDraftSave(true);
       });
     });
-    $("multiSubmitDelaySec").addEventListener("change", queueDraftSave);
-    $("multiSubmitJitterSec").addEventListener("change", queueDraftSave);
+    $("multiSubmitDelaySec").addEventListener("input", () => queueDraftSave(false));
+    $("multiSubmitDelaySec").addEventListener("change", () => queueDraftSave(true));
+    $("multiSubmitJitterSec").addEventListener("change", () => queueDraftSave(true));
 
     $("schedAutoSubmit").addEventListener("change", (e) => {
       $("schedDelayBox").classList.toggle("hidden", !e.target.checked);
+      queueDraftSave(true);
     });
 
     document.querySelectorAll("[data-sched-delay]").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("schedSubmitDelaySec").value = btn.getAttribute("data-sched-delay");
+        queueDraftSave(true);
       });
     });
+    $("schedSubmitDelaySec").addEventListener("input", () => queueDraftSave(false));
+    $("schedSubmitDelaySec").addEventListener("change", () => queueDraftSave(true));
+    $("schedSubmitJitterSec").addEventListener("change", () => queueDraftSave(true));
+    $("schedUseMinimizedWindow").addEventListener("change", () => queueDraftSave(true));
+    $("schedOpenInBackground").addEventListener("change", () => queueDraftSave(true));
 
     $("btnLaunchMultiTabs").addEventListener("click", async () => {
       const url = ($("multiLaunchUrlInput").value || "").trim();
@@ -1476,15 +1577,39 @@
 
     $("btnUnbindAll").addEventListener("click", async () => {
       await sendBg({ type: "UNBIND_ALL_TABS" });
-      showToast("已清空全部页面绑定", "success");
+      showToast("已解除全部页面绑定", "success");
       await refreshState(false);
     });
 
+    async function handleCloseAllOpened() {
+      const res = await sendBg({ type: "CLOSE_ALL_OPENED_TABS" });
+      if (res && res.ok) {
+        const n = Number(res.closedTabs || 0);
+        if (n > 0 || res.closedWindow) {
+          showToast(`已一键关闭 ${n} 个已打开页面${res.closedWindow ? "及后台窗口" : ""}`, "success");
+        } else {
+          showToast("当前没有可关闭的已打开窗口", "info");
+        }
+        await refreshState(false);
+      } else {
+        showToast((res && res.error) || "一键关闭失败", "error");
+      }
+    }
+
+    const closeAllBtn = $("btnCloseAllOpened");
+    if (closeAllBtn) closeAllBtn.addEventListener("click", handleCloseAllOpened);
+    const schedCloseAllBtn = $("btnSchedCloseAllOpened");
+    if (schedCloseAllBtn) schedCloseAllBtn.addEventListener("click", handleCloseAllOpened);
+
     // Schedule controls
+    $("schedDateTime").addEventListener("input", () => queueDraftSave(false));
+    $("schedDateTime").addEventListener("change", () => queueDraftSave(true));
+
     document.querySelectorAll("[data-quick-sec]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const secs = Number(btn.getAttribute("data-quick-sec")) || 10;
         $("schedDateTime").value = toDateTimeLocalValue(new Date(Date.now() + secs * 1000));
+        queueDraftSave(true);
       });
     });
 
@@ -1500,6 +1625,7 @@
           d.setHours(d.getHours() + 1);
         }
         $("schedDateTime").value = toDateTimeLocalValue(d);
+        queueDraftSave(true);
       });
     });
 
@@ -1509,6 +1635,7 @@
       } else {
         $("schedUrlInput").focus();
       }
+      queueDraftSave(true);
     });
 
     $("schedUrlInput").addEventListener("input", () => {
@@ -1516,15 +1643,22 @@
       const sel = $("schedUrlRuleSelect");
       const hasMatch = Array.from(sel.options).some((o) => o.value === val && o.value !== "__custom__");
       sel.value = hasMatch ? val : "__custom__";
+      queueDraftSave(false);
     });
+    $("schedUrlInput").addEventListener("change", () => queueDraftSave(true));
 
     $("schedMode").addEventListener("change", () => {
       const isPreOpen = $("schedMode").value === "preopen_then_refresh";
       $("schedUrlFieldWrap").classList.toggle("hidden", !isPreOpen);
       $("schedPreOpenWrap").classList.toggle("hidden", !isPreOpen);
+      queueDraftSave(true);
     });
+    $("schedPreOpenLeadSec").addEventListener("change", () => queueDraftSave(true));
+    $("schedOffsetMs").addEventListener("change", () => queueDraftSave(true));
+    $("schedStaggerMs").addEventListener("change", () => queueDraftSave(true));
 
     $("btnPreOpenNow").addEventListener("click", async () => {
+      await persistDraftsNow();
       const payload = collectSchedulePayload(Boolean(appState.scheduleTask && appState.scheduleTask.enabled));
       const res = await sendBg({ type: "PREOPEN_SCHEDULE_NOW", scheduleTask: payload });
       if (res && res.ok) {
@@ -1539,14 +1673,17 @@
       selectedSchedProfileIds.clear();
       appState.profiles.filter((p) => p.enabled !== false).forEach((p) => selectedSchedProfileIds.add(p.id));
       renderScheduleSection();
+      queueDraftSave(true);
     });
 
     $("btnSchedSelectNone").addEventListener("click", () => {
       selectedSchedProfileIds.clear();
       renderScheduleSection();
+      queueDraftSave(true);
     });
 
     $("btnStartSchedule").addEventListener("click", async () => {
+      await persistDraftsNow();
       const payload = collectSchedulePayload(true);
       const res = await sendBg({ type: "SAVE_SCHEDULE_TASK", scheduleTask: payload });
       if (res && res.ok) {
@@ -1564,6 +1701,7 @@
     });
 
     $("btnRunScheduleNow").addEventListener("click", async () => {
+      await persistDraftsNow();
       const payload = collectSchedulePayload(false);
       const res = await sendBg({ type: "RUN_SCHEDULE_NOW", scheduleTask: payload });
       if (res && res.ok) {
@@ -1754,7 +1892,17 @@
     // Settings toggles
     $("setAutoFillOnLoad").addEventListener("change", (e) => saveSettings({ autoFillOnLoad: e.target.checked }));
     $("setAutoSubmitAfterFill").addEventListener("change", (e) => saveSettings({ autoSubmitAfterFill: e.target.checked }));
+    $("setAutoSubmitDelaySec").addEventListener("input", (e) => {
+      if (delayInputSaveTimer) clearTimeout(delayInputSaveTimer);
+      const rawVal = e.target.value;
+      delayInputSaveTimer = setTimeout(() => {
+        delayInputSaveTimer = null;
+        const sec = Math.max(0, Math.min(300, Number(rawVal) || 0));
+        saveSettingsDirect({ autoSubmitDelayMs: Math.round(sec * 1000) });
+      }, 200);
+    });
     $("setAutoSubmitDelaySec").addEventListener("change", (e) => {
+      if (delayInputSaveTimer) { clearTimeout(delayInputSaveTimer); delayInputSaveTimer = null; }
       const sec = Math.max(0, Math.min(300, Number(e.target.value) || 0));
       saveSettings({ autoSubmitDelayMs: Math.round(sec * 1000) });
     });
@@ -1813,7 +1961,19 @@
     $("setObserveDynamicDom").addEventListener("change", (e) => saveSettings({ observeDynamicDom: e.target.checked }));
     $("setFillDelayMs").addEventListener("change", (e) => saveSettings({ fillDelayMs: Number(e.target.value) }));
 
+    const scheduleKeywordsSave = () => {
+      if (keywordsInputSaveTimer) clearTimeout(keywordsInputSaveTimer);
+      keywordsInputSaveTimer = setTimeout(() => {
+        keywordsInputSaveTimer = null;
+        saveKeywordsDirect();
+      }, 250);
+    };
+    $("kwName").addEventListener("input", scheduleKeywordsSave);
+    $("kwEmployeeId").addEventListener("input", scheduleKeywordsSave);
+    $("kwEmail").addEventListener("input", scheduleKeywordsSave);
+
     $("btnSaveKeywords").addEventListener("click", async () => {
+      if (keywordsInputSaveTimer) { clearTimeout(keywordsInputSaveTimer); keywordsInputSaveTimer = null; }
       const splitList = (val) => val.split(/[,，\n]+/).map((s) => s.trim()).filter(Boolean);
       await saveSettings({
         customKeywords: {

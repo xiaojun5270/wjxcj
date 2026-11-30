@@ -1,27 +1,73 @@
 import Foundation
 
 struct Profile: Codable, Identifiable, Hashable {
-    var id: String = UUID().uuidString
-    var label: String = ""
+    var id: String
+    var label: String
     var name: String
     var employeeId: String
     var email: String
-    var enabled: Bool = true
+    var enabled: Bool
+
+    init(id: String = UUID().uuidString, label: String = "", name: String, employeeId: String, email: String, enabled: Bool = true) {
+        self.id = id
+        self.label = label
+        self.name = name
+        self.employeeId = employeeId
+        self.email = email
+        self.enabled = enabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        employeeId = try c.decodeIfPresent(String.self, forKey: .employeeId) ?? ""
+        email = try c.decodeIfPresent(String.self, forKey: .email) ?? ""
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
 
     var title: String { label.isEmpty ? name : label }
     var initial: String { String(name.prefix(1)) }
 }
 
 struct SavedURL: Codable, Identifiable, Hashable {
-    var id: String = UUID().uuidString
+    var id: String
     var name: String
     var url: String
+
+    init(id: String = UUID().uuidString, name: String, url: String) {
+        self.id = id
+        self.name = name
+        self.url = url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "问卷"
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+    }
 }
 
 struct Keywords: Codable, Hashable {
     var name: [String]
     var employeeId: [String]
     var email: [String]
+
+    init(name: [String], employeeId: [String], email: [String]) {
+        self.name = name
+        self.employeeId = employeeId
+        self.email = email
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Keywords.defaults
+        name = try c.decodeIfPresent([String].self, forKey: .name) ?? d.name
+        employeeId = try c.decodeIfPresent([String].self, forKey: .employeeId) ?? d.employeeId
+        email = try c.decodeIfPresent([String].self, forKey: .email) ?? d.email
+    }
 
     static let defaults = Keywords(
         name: ["姓名", "真实姓名", "员工姓名", "本人姓名", "填表人姓名", "参与者姓名", "联系人姓名", "中文姓名", "填报人", "名字",
@@ -89,17 +135,60 @@ enum ScheduleMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+struct WorkspaceLaunchConfig: Codable, Hashable {
+    var profileIds: [String]
+    var autoSubmit: Bool
+    var delaySec: Double
+    var hasCustomSelection: Bool
+
+    init(profileIds: [String] = [], autoSubmit: Bool = false, delaySec: Double = 0.5, hasCustomSelection: Bool = false) {
+        self.profileIds = profileIds
+        self.autoSubmit = autoSubmit
+        self.delaySec = delaySec
+        self.hasCustomSelection = hasCustomSelection
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WorkspaceLaunchConfig()
+        profileIds = try c.decodeIfPresent([String].self, forKey: .profileIds) ?? d.profileIds
+        autoSubmit = try c.decodeIfPresent(Bool.self, forKey: .autoSubmit) ?? d.autoSubmit
+        delaySec = try c.decodeIfPresent(Double.self, forKey: .delaySec) ?? d.delaySec
+        hasCustomSelection = try c.decodeIfPresent(Bool.self, forKey: .hasCustomSelection) ?? !profileIds.isEmpty
+    }
+}
+
 struct ScheduleConfig: Codable, Hashable {
     var targetAt: Date = ScheduleConfig.defaultTime()
     var mode: ScheduleMode = .preopenThenRefresh
     var preOpenLeadSec: Int = 30
     var profileIds: [String] = []
+    var hasCustomProfiles: Bool = false
     var url: String = Defaults.targetURL
     var autoSubmit: Bool = true
     var submitDelaySec: Double = 0.5
     var submitJitterSec: Double = 0
     var offsetMs: Int = 0
     var staggerMs: Int = 0
+
+    init() {}
+
+    // Tolerant decoding so schema additions never reset saved schedule settings.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ScheduleConfig()
+        targetAt = try c.decodeIfPresent(Date.self, forKey: .targetAt) ?? d.targetAt
+        mode = try c.decodeIfPresent(ScheduleMode.self, forKey: .mode) ?? d.mode
+        preOpenLeadSec = try c.decodeIfPresent(Int.self, forKey: .preOpenLeadSec) ?? d.preOpenLeadSec
+        profileIds = try c.decodeIfPresent([String].self, forKey: .profileIds) ?? d.profileIds
+        hasCustomProfiles = try c.decodeIfPresent(Bool.self, forKey: .hasCustomProfiles) ?? !profileIds.isEmpty
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? d.url
+        autoSubmit = try c.decodeIfPresent(Bool.self, forKey: .autoSubmit) ?? d.autoSubmit
+        submitDelaySec = try c.decodeIfPresent(Double.self, forKey: .submitDelaySec) ?? d.submitDelaySec
+        submitJitterSec = try c.decodeIfPresent(Double.self, forKey: .submitJitterSec) ?? d.submitJitterSec
+        offsetMs = try c.decodeIfPresent(Int.self, forKey: .offsetMs) ?? d.offsetMs
+        staggerMs = try c.decodeIfPresent(Int.self, forKey: .staggerMs) ?? d.staggerMs
+    }
 
     static let defaultHour = 13
 
@@ -111,6 +200,20 @@ struct ScheduleConfig: Codable, Hashable {
         comps.minute = 0
         comps.second = 0
         let today = cal.date(from: comps) ?? now
+        if today > now.addingTimeInterval(5) { return today }
+        return cal.date(byAdding: .day, value: 1, to: today) ?? today
+    }
+
+    /// Preserves the user's chosen hour/minute/second when a saved time is already in the past.
+    static func nextOccurrence(matching saved: Date, from now: Date = Date()) -> Date {
+        if saved > now.addingTimeInterval(5) { return saved }
+        let cal = Calendar.current
+        let hm = cal.dateComponents([.hour, .minute, .second], from: saved)
+        var comps = cal.dateComponents([.year, .month, .day], from: now)
+        comps.hour = hm.hour ?? defaultHour
+        comps.minute = hm.minute ?? 0
+        comps.second = hm.second ?? 0
+        let today = cal.date(from: comps) ?? defaultTime(from: now)
         if today > now.addingTimeInterval(5) { return today }
         return cal.date(byAdding: .day, value: 1, to: today) ?? today
     }

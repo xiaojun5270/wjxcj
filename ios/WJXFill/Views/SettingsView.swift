@@ -87,6 +87,7 @@ struct KeywordsEditor: View {
     @State private var name = ""
     @State private var emp = ""
     @State private var email = ""
+    @State private var loaded = false
 
     var body: some View {
         Form {
@@ -106,7 +107,13 @@ struct KeywordsEditor: View {
         .scrollDismissesKeyboard(.interactively)
         .background(AppBackground())
         .navigationTitle("识别关键词")
-        .onAppear { load(store.settings.customKeywords) }
+        .onAppear {
+            load(store.settings.customKeywords)
+            loaded = true
+        }
+        .onChange(of: name) { _, _ in if loaded { save() } }
+        .onChange(of: emp) { _, _ in if loaded { save() } }
+        .onChange(of: email) { _, _ in if loaded { save() } }
         .onDisappear { save() }
     }
 

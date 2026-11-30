@@ -1518,7 +1518,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         ]);
         return {
           ok: true,
-          swVersion: "1.4.1",
+          swVersion: "1.4.2",
           uiDrafts: (draftData && draftData.uiDrafts && typeof draftData.uiDrafts === "object") ? draftData.uiDrafts : {},
           runnerWindow: runnerWin ? { id: runnerWin.id, state: runnerWin.state, tabCount: (runnerWin.tabs || []).length } : null,
           debugLogs: Array.isArray(logData.debugLogs) ? logData.debugLogs : [],
@@ -1914,6 +1914,68 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.session.set({ runnerWindowId: null });
         broadcastStateUpdated();
         return { ok: true };
+      }
+
+      case "CLOSE_ALL_OPENED_TABS": {
+        const snapshot = await withLock(async () => {
+          const { tabBindings, tabCountdowns, openTabMap } = await getCleanState();
+          const runnerWin = await getValidRunnerWindow();
+          const runnerTabIds = new Set(
+            runnerWin && Array.isArray(runnerWin.tabs) ? runnerWin.tabs.map((t) => t.id) : []
+          );
+          const boundTabIds = Object.keys(tabBindings).map(Number).filter((id) => Number.isFinite(id));
+          const extraTabIds = boundTabIds.filter((id) => openTabMap.has(String(id)) && !runnerTabIds.has(id));
+          const allTargetIds = new Set([
+            ...boundTabIds.filter((id) => openTabMap.has(String(id))),
+            ...runnerTabIds
+          ]);
+
+          for (const id of allTargetIds) {
+            clearTabCountdownTimers(id);
+            lastReloadAt.delete(id);
+          }
+
+          await writeSessionBindings({});
+          const remainingCountdowns = {};
+          for (const [k, cd] of Object.entries(tabCountdowns)) {
+            if (!allTargetIds.has(Number(k))) {
+              remainingCountdowns[k] = cd;
+            }
+          }
+          await writeSessionCountdowns(remainingCountdowns);
+          if (runnerWin) {
+            await chrome.storage.session.set({ runnerWindowId: null });
+          }
+          return { runnerWinId: runnerWin ? runnerWin.id : null, extraTabIds, totalCount: allTargetIds.size };
+        });
+
+        let closedWindow = false;
+        if (snapshot.runnerWinId) {
+          try {
+            await chrome.windows.remove(snapshot.runnerWinId);
+            closedWindow = true;
+          } catch (_e) {}
+        }
+
+        if (snapshot.extraTabIds.length > 0) {
+          try {
+            await chrome.tabs.remove(snapshot.extraTabIds);
+          } catch (_e) {
+            for (const id of snapshot.extraTabIds) {
+              try {
+                await chrome.tabs.remove(id);
+              } catch (_err) {}
+            }
+          }
+        }
+
+        await refreshAllBadges();
+        broadcastStateUpdated();
+        swLog("info", `已一键关闭全部已打开窗口/页面`, {
+          closedTabs: snapshot.totalCount,
+          closedWindow
+        });
+        return { ok: true, closedTabs: snapshot.totalCount, closedWindow };
       }
 
       case "CLOSE_TAB": {

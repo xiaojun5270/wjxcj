@@ -6,15 +6,28 @@ struct WorkspaceView: View {
     @Binding var tab: AppTab
     @Binding var openSession: FormSession?
 
-    @State private var selection: Set<String> = []
-    @State private var autoSubmit = false
-    @State private var delaySec: Double = 0.5
     @State private var launchExpanded = false
     @State private var showURLPicker = false
     @State private var launching = false
-    @State private var confirmCloseAll = false
 
     private let delays: [Double] = [0, 0.5, 2, 3, 5, 8]
+
+    private var selectedProfileIds: Set<String> {
+        let valid = Set(store.enabledProfiles.map(\.id))
+        return Set(store.workspaceLaunch.profileIds).intersection(valid)
+    }
+
+    private var launchSelectionBinding: Binding<Set<String>> {
+        Binding(
+            get: { selectedProfileIds },
+            set: { setLaunchSelection($0) }
+        )
+    }
+
+    private func setLaunchSelection(_ ids: Set<String>) {
+        store.workspaceLaunch.profileIds = store.enabledProfiles.map(\.id).filter { ids.contains($0) }
+        store.workspaceLaunch.hasCustomSelection = true
+    }
 
     var body: some View {
         @Bindable var store = store
@@ -23,7 +36,7 @@ struct WorkspaceView: View {
                 VStack(spacing: 16) {
                     overviewCard
                     targetCard(url: $store.targetURL)
-                    launchCard
+                    launchCard(launch: $store.workspaceLaunch)
                     sessionsSection
                 }
                 .padding(.horizontal)
@@ -39,15 +52,14 @@ struct WorkspaceView: View {
                         Button("全部刷新", systemImage: "arrow.clockwise") { manager.reloadAll() }
                         Button("全部立即提交", systemImage: "paperplane") { manager.submitAll() }
                         Divider()
-                        Button("关闭全部会话", systemImage: "xmark.circle", role: .destructive) { confirmCloseAll = true }
+                        Button("一键关闭全部窗口", systemImage: "xmark.circle", role: .destructive) {
+                            withAnimation(.snappy) { manager.closeAll() }
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
                     .disabled(manager.sessions.isEmpty)
                 }
-            }
-            .confirmationDialog("关闭全部 \(manager.sessions.count) 个会话？", isPresented: $confirmCloseAll, titleVisibility: .visible) {
-                Button("关闭全部", role: .destructive) { withAnimation { manager.closeAll() } }
             }
             .sheet(isPresented: $showURLPicker) {
                 URLPickerSheet(url: $store.targetURL)
@@ -141,8 +153,9 @@ struct WorkspaceView: View {
         }
     }
 
-    private var launchCard: some View {
-        GlassCard {
+    private func launchCard(launch: Binding<WorkspaceLaunchConfig>) -> some View {
+        let selected = selectedProfileIds
+        return GlassCard {
             VStack(alignment: .leading, spacing: launchExpanded ? 14 : 0) {
                 HStack(spacing: 8) {
                     Button {
@@ -167,11 +180,11 @@ struct WorkspaceView: View {
 
                     if launchExpanded {
                         Menu {
-                            Button("选择空闲") { selection = Set(manager.freeProfiles.map(\.id)) }
-                            Button("全选") { selection = Set(store.enabledProfiles.map(\.id)) }
-                            Button("清空") { selection.removeAll() }
+                            Button("选择空闲") { setLaunchSelection(Set(manager.freeProfiles.map(\.id))) }
+                            Button("全选") { setLaunchSelection(Set(store.enabledProfiles.map(\.id))) }
+                            Button("清空") { setLaunchSelection([]) }
                         } label: {
-                            Text("已选 \(selection.count)").font(.subheadline.weight(.medium))
+                            Text("已选 \(selected.count)").font(.subheadline.weight(.medium))
                         }
                         .buttonStyle(.glass)
                         .controlSize(.small)
@@ -197,15 +210,15 @@ struct WorkspaceView: View {
 
                 if launchExpanded {
                     VStack(alignment: .leading, spacing: 14) {
-                        ProfilePickerGrid(selection: $selection)
+                        ProfilePickerGrid(selection: launchSelectionBinding)
 
-                        Toggle(isOn: $autoSubmit.animation(.snappy)) {
+                        Toggle(isOn: launch.autoSubmit.animation(.snappy)) {
                             Label("填完自动提交", systemImage: "paperplane.fill")
                         }
-                        if autoSubmit {
+                        if store.workspaceLaunch.autoSubmit {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("提交延时").font(.caption).foregroundStyle(.secondary)
-                                ChipRow(options: delays, label: { $0 == 0 ? "立即" : "\($0.formatted())秒" }, selection: $delaySec)
+                                ChipRow(options: delays, label: { $0 == 0 ? "立即" : "\($0.formatted())秒" }, selection: launch.delaySec)
                             }
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         }
@@ -213,51 +226,60 @@ struct WorkspaceView: View {
                         Button {
                             launching = true
                             Task {
-                                let ids = store.enabledProfiles.map(\.id).filter { selection.contains($0) }
-                                let n = await manager.launch(profileIds: ids, url: store.targetURL, autoSubmit: autoSubmit,
-                                                             delaySec: delaySec, staggerMs: 180)
+                                let ids = store.enabledProfiles.map(\.id).filter { selected.contains($0) }
+                                let n = await manager.launch(profileIds: ids, url: store.targetURL,
+                                                             autoSubmit: store.workspaceLaunch.autoSubmit,
+                                                             delaySec: store.workspaceLaunch.delaySec, staggerMs: 180)
                                 launching = false
                                 if n > 0 {
-                                    selection.removeAll()
                                     withAnimation(.snappy(duration: 0.28)) { launchExpanded = false }
                                 }
                             }
                         } label: {
                             HStack {
                                 if launching { ProgressView().tint(.white) } else { Image(systemName: "bolt.fill") }
-                                Text("一键多开（\(selection.count) 个）").fontWeight(.semibold)
+                                Text("一键多开（\(selected.count) 个）").fontWeight(.semibold)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                         }
                         .buttonStyle(.glassProminent)
-                        .disabled(selection.isEmpty || launching)
+                        .disabled(selected.isEmpty || launching)
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
         }
-        .onAppear {
-            if selection.isEmpty && manager.sessions.isEmpty {
-                selection = Set(store.enabledProfiles.prefix(3).map(\.id))
-            }
-        }
     }
 
     private var collapsedLaunchSummary: String {
-        let mode = autoSubmit
-            ? (delaySec == 0 ? "自动立即提交" : "自动提交(\(delaySec.formatted())秒)")
+        let cfg = store.workspaceLaunch
+        let mode = cfg.autoSubmit
+            ? (cfg.delaySec == 0 ? "自动立即提交" : "自动提交(\(cfg.delaySec.formatted())秒)")
             : "仅自动填写"
-        return "已选 \(selection.count) 人 · \(mode)"
+        return "已选 \(selectedProfileIds.count) 人 · \(mode)"
     }
 
     @ViewBuilder
     private var sessionsSection: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text("会话").font(.title3.weight(.semibold))
+            if !manager.sessions.isEmpty {
+                Text("\(manager.sessions.count) 个")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             if !manager.sessions.isEmpty {
-                Text("\(manager.sessions.count) 个").foregroundStyle(.secondary)
+                Button(role: .destructive) {
+                    withAnimation(.snappy) { manager.closeAll() }
+                } label: {
+                    Label("一键关闭", systemImage: "xmark.circle.fill")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.glass)
+                .tint(.red)
+                .controlSize(.small)
             }
         }
         .padding(.horizontal, 4)
