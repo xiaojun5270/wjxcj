@@ -138,7 +138,8 @@ final class FormSession: Identifiable {
         // Each session gets its own cookie jar, the equivalent of one isolated tab per profile.
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
-        config.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
+        let channel = manager.store.settings.sourceChannel
+        config.applicationNameForUserAgent = channel.userAgentSuffix(seed: profile.id)
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
         let world = WKContentWorld.defaultClient

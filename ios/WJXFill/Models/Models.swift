@@ -80,6 +80,39 @@ struct Keywords: Codable, Hashable {
     )
 }
 
+enum SourceChannel: String, Codable, CaseIterable, Identifiable {
+    case wechat
+    case mobileSafari
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .wechat: return "微信"
+        case .mobileSafari: return "手机浏览器"
+        }
+    }
+
+    /// Suffix appended by WKWebViewConfiguration.applicationNameForUserAgent.
+    func userAgentSuffix(seed: String) -> String {
+        switch self {
+        case .wechat:
+            let versions = [
+                "8.0.54(0x18003632)",
+                "8.0.55(0x1800372f)",
+                "8.0.56(0x18003830)",
+                "8.0.57(0x1800392d)"
+            ]
+            let netTypes = ["WIFI", "5G", "4G"]
+            let h = seed.unicodeScalars.reduce(UInt(5381)) { (($0 &<< 5) &+ $0) &+ UInt($1.value) }
+            let v = versions[Int(h % UInt(versions.count))]
+            let net = netTypes[Int((h / 7) % UInt(netTypes.count))]
+            return "Mobile/15E148 MicroMessenger/\(v) NetType/\(net) Language/zh_CN"
+        case .mobileSafari:
+            return "Version/26.0 Mobile/15E148 Safari/604.1"
+        }
+    }
+}
+
 /// Keys mirror DEFAULT_SETTINGS in src/shared/defaults.js so the JSON can be handed to the page script as-is.
 struct AppSettings: Codable, Hashable {
     var autoFillOnLoad = true
@@ -96,6 +129,7 @@ struct AppSettings: Codable, Hashable {
     var triggerBlurValidation = true
     var overwriteFilledFields = false
     var keepScreenAwake = true
+    var sourceChannel: SourceChannel = .wechat
     var customKeywords = Keywords.defaults
 
     init() {}
@@ -118,6 +152,7 @@ struct AppSettings: Codable, Hashable {
         triggerBlurValidation = try c.decodeIfPresent(Bool.self, forKey: .triggerBlurValidation) ?? d.triggerBlurValidation
         overwriteFilledFields = try c.decodeIfPresent(Bool.self, forKey: .overwriteFilledFields) ?? d.overwriteFilledFields
         keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? d.keepScreenAwake
+        sourceChannel = try c.decodeIfPresent(SourceChannel.self, forKey: .sourceChannel) ?? d.sourceChannel
         customKeywords = try c.decodeIfPresent(Keywords.self, forKey: .customKeywords) ?? d.customKeywords
     }
 }

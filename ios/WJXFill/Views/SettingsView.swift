@@ -39,9 +39,14 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("渠道来源", selection: $store.settings.sourceChannel) {
+                        ForEach(SourceChannel.allCases) { Text($0.title).tag($0) }
+                    }
                     Toggle("定时期间保持屏幕常亮", isOn: $store.settings.keepScreenAwake)
                 } header: {
                     Label("运行", systemImage: "iphone")
+                } footer: {
+                    Text("选择「微信」时会模拟微信内置浏览器打开问卷（后台来源渠道显示为微信），切换后对新打开的窗口生效。")
                 }
 
                 Section {
