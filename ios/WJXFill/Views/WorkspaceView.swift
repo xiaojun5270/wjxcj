@@ -174,6 +174,7 @@ struct WorkspaceView: View {
                             }
                             Spacer(minLength: 4)
                         }
+                        .frame(minHeight: 36, alignment: .leading)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -194,19 +195,22 @@ struct WorkspaceView: View {
                         withAnimation(.snappy(duration: 0.28)) { launchExpanded.toggle() }
                     } label: {
                         HStack(spacing: 4) {
-                            if !launchExpanded {
-                                Text("展开").font(.caption.weight(.medium))
-                            }
+                            Text(launchExpanded ? "收起" : "展开")
+                                .font(.caption.weight(.medium))
                             Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold))
                                 .rotationEffect(.degrees(launchExpanded ? 180 : 0))
                         }
-                        .padding(.horizontal, launchExpanded ? 8 : 10)
-                        .padding(.vertical, 6)
+                        .foregroundStyle(.primary)
+                        .fixedSize()
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .compositingGroup()
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
                 }
+                .zIndex(1)
 
                 if launchExpanded {
                     VStack(alignment: .leading, spacing: 14) {
