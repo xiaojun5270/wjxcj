@@ -78,10 +78,6 @@ struct ScheduleView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Chip(title: "13:00整") { store.schedule.targetAt = ScheduleConfig.defaultTime() }
-                        Chip(title: "+10秒") { shift(10) }
-                        Chip(title: "+30秒") { shift(30) }
-                        Chip(title: "+1分") { shift(60) }
-                        Chip(title: "+5分") { shift(300) }
                         Chip(title: "下一整分") { align(.minute) }
                         Chip(title: "下一整点") { align(.hour) }
                     }
@@ -224,11 +220,6 @@ struct ScheduleView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-    }
-
-    private func shift(_ sec: Double) {
-        let base = max(store.schedule.targetAt, Date())
-        store.schedule.targetAt = base.addingTimeInterval(sec)
     }
 
     private func align(_ unit: Calendar.Component) {

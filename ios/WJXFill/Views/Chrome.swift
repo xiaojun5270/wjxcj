@@ -105,7 +105,12 @@ struct KeyboardDismissInstaller: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             var v = touch.view
             while let cur = v {
-                if cur is UITextField || cur is UITextView || cur is WKWebView { return false }
+                if cur is UITextField || cur is UITextView || cur is WKWebView || cur is UIControl {
+                    return false
+                }
+                if cur.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+                    return false
+                }
                 v = cur.superview
             }
             return true
@@ -297,9 +302,12 @@ struct URLField: View {
         } label: {
             Image(systemName: "chevron.down")
                 .font(.subheadline.weight(.semibold))
-                .frame(width: 32, height: 32)
-                .contentShape(.rect)
+                .frame(width: 26, height: 26)
+                .contentShape(Circle())
         }
-        .glassEffect(.regular.interactive(), in: Circle())
+        .compositingGroup()
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
     }
 }
