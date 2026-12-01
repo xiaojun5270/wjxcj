@@ -282,6 +282,8 @@ fun ScheduleScreen(
             }
 
             // Survey & Profiles card
+            val validEnabledIds = store.enabledProfiles.map { it.id }.toSet()
+            val selectedScheduleIds = sched.profileIds.filter { it in validEnabledIds }.toSet()
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CardHeader(
@@ -295,7 +297,7 @@ fun ScheduleScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(32.dp)
                                 ) {
-                                    Text("已选 ${sched.profileIds.size}", style = MaterialTheme.typography.labelMedium)
+                                    Text("已选 ${selectedScheduleIds.size}", style = MaterialTheme.typography.labelMedium)
                                 }
                                 DropdownMenu(
                                     expanded = pickMenuExpanded,

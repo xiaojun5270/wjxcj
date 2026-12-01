@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 class AppStore(context: Context) {
     private val appContext = context.applicationContext
@@ -36,23 +37,59 @@ class AppStore(context: Context) {
 
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
 
+    fun nextDefaultLabel(excludingId: String? = null, extraUsed: Set<String> = emptySet()): String {
+        val others = profiles.filter { it.id != excludingId }
+        val used = extraUsed + others.map { it.label.trim() }
+        var maxNum = others.size + extraUsed.size
+        for (lbl in used) {
+            if (lbl.startsWith("名单")) {
+                val num = lbl.removePrefix("名单").trim().toIntOrNull()
+                if (num != null && num > maxNum) maxNum = num
+            }
+        }
+        var n = maxOf(1, maxNum + 1)
+        while (String.format(Locale.US, "名单 %02d", n) in used) {
+            n++
+        }
+        return String.format(Locale.US, "名单 %02d", n)
+    }
+
     fun updateProfiles(next: List<Profile>) {
         profiles = next
         persistAll()
     }
 
     fun upsertProfile(p: Profile) {
-        val idx = profiles.indexOfFirst { it.id == p.id }
+        val trimmedLabel = p.label.trim()
+        val item = p.copy(
+            name = p.name.trim(),
+            employeeId = p.employeeId.trim(),
+            email = p.email.trim(),
+            label = trimmedLabel.ifEmpty { nextDefaultLabel(excludingId = p.id) }
+        )
+        val idx = profiles.indexOfFirst { it.id == item.id }
         profiles = if (idx >= 0) {
-            profiles.toMutableList().apply { this[idx] = p }
+            profiles.toMutableList().apply { this[idx] = item }
         } else {
-            profiles + p
+            profiles + item
         }
         persistAll()
     }
 
     fun deleteProfile(id: String) {
         profiles = profiles.filterNot { it.id == id }
+        if (id in workspaceLaunch.profileIds) {
+            workspaceLaunch = workspaceLaunch.copy(
+                profileIds = workspaceLaunch.profileIds.filterNot { it == id },
+                hasCustomSelection = true
+            )
+        }
+        if (id in schedule.profileIds) {
+            schedule = schedule.copy(
+                profileIds = schedule.profileIds.filterNot { it == id },
+                hasCustomProfiles = true
+            )
+        }
         persistAll()
     }
 
@@ -61,8 +98,10 @@ class AppStore(context: Context) {
         persistAll()
     }
 
-    fun resetProfiles() {
-        profiles = Defaults.profiles
+    fun clearProfiles() {
+        profiles = emptyList()
+        workspaceLaunch = workspaceLaunch.copy(profileIds = emptyList(), hasCustomSelection = true)
+        schedule = schedule.copy(profileIds = emptyList(), hasCustomProfiles = true)
         persistAll()
     }
 
@@ -131,6 +170,18 @@ class AppStore(context: Context) {
         val text = raw.trim()
         if (text.isEmpty()) return 0
         val imported = mutableListOf<Profile>()
+        val assignedLabels = mutableSetOf<String>()
+
+        fun resolvedLabel(rawLabel: String): String {
+            val trimmed = rawLabel.trim()
+            if (trimmed.isNotEmpty()) {
+                assignedLabels.add(trimmed)
+                return trimmed
+            }
+            val generated = nextDefaultLabel(extraUsed = assignedLabels)
+            assignedLabels.add(generated)
+            return generated
+        }
 
         if (text.startsWith("[")) {
             try {
@@ -143,7 +194,7 @@ class AppStore(context: Context) {
                     if (name.isEmpty() && emp.isEmpty() && email.isEmpty()) continue
                     imported.add(
                         Profile(
-                            label = item.optString("label", "").trim(),
+                            label = resolvedLabel(item.optString("label", "")),
                             name = name,
                             employeeId = emp,
                             email = email,
@@ -167,9 +218,9 @@ class AppStore(context: Context) {
                 if (name == "姓名") continue
                 val emp = parts.getOrNull(1) ?: ""
                 val email = parts.getOrNull(2) ?: ""
-                val label = parts.getOrNull(3) ?: ""
+                val rawLabel = parts.getOrNull(3) ?: ""
                 if (name.isEmpty() && emp.isEmpty() && email.isEmpty()) continue
-                imported.add(Profile(label = label, name = name, employeeId = emp, email = email))
+                imported.add(Profile(label = resolvedLabel(rawLabel), name = name, employeeId = emp, email = email))
             }
         }
 

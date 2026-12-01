@@ -205,8 +205,15 @@ struct ProfilePickerGrid: View {
     @Binding var selection: Set<String>
 
     var body: some View {
-        let columns = [GridItem(.adaptive(minimum: 96), spacing: 8)]
-        LazyVGrid(columns: columns, spacing: 8) {
+        if store.enabledProfiles.isEmpty {
+            Text("暂无启用的名单，请先在「名单」页面手动添加")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+        } else {
+            let columns = [GridItem(.adaptive(minimum: 96), spacing: 8)]
+            LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(store.enabledProfiles) { p in
                     let on = selection.contains(p.id)
                     let bound = manager.isBound(p.id)
@@ -231,6 +238,7 @@ struct ProfilePickerGrid: View {
                     .buttonStyle(PressableStyle())
                     .background(on ? AnyShapeStyle(Color.indigo.gradient) : AnyShapeStyle(Color.primary.opacity(0.06)),
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
             }
         }
     }

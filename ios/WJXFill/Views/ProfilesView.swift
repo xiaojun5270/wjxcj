@@ -6,7 +6,7 @@ struct ProfilesView: View {
     @State private var editing: Profile?
     @State private var showImport = false
     @State private var search = ""
-    @State private var confirmReset = false
+    @State private var confirmClear = false
 
     private var filtered: [Profile] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -20,37 +20,58 @@ struct ProfilesView: View {
         @Bindable var store = store
         NavigationStack {
             List {
-                Section {
-                    ForEach(filtered) { p in
-                        ProfileRow(profile: p, bound: manager.isBound(p.id))
-                            .contentShape(.rect)
-                            .onTapGesture { editing = p }
-                            .swipeActions(edge: .trailing) {
-                                Button("删除", systemImage: "trash", role: .destructive) {
-                                    store.profiles.removeAll { $0.id == p.id }
-                                }
+                if store.profiles.isEmpty {
+                    Section {
+                        GlassCard {
+                            VStack(spacing: 10) {
+                                Image(systemName: "person.badge.plus")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.secondary)
+                                Text("暂无名单").font(.headline)
+                                Text("点击右上角「+」手动添加名单，或从左上角菜单批量导入。备注名将自动生成，也可随时修改。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
                             }
-                            .swipeActions(edge: .leading) {
-                                Button(p.enabled ? "停用" : "启用", systemImage: p.enabled ? "pause" : "play") {
-                                    var c = p
-                                    c.enabled.toggle()
-                                    store.upsert(c)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    }
+                } else {
+                    Section {
+                        ForEach(filtered) { p in
+                            ProfileRow(profile: p, bound: manager.isBound(p.id))
+                                .contentShape(.rect)
+                                .onTapGesture { editing = p }
+                                .swipeActions(edge: .trailing) {
+                                    Button("删除", systemImage: "trash", role: .destructive) {
+                                        store.removeProfile(id: p.id)
+                                    }
                                 }
-                                .tint(p.enabled ? .gray : .green)
-                            }
-                            .listRowBackground(Color.clear)
+                                .swipeActions(edge: .leading) {
+                                    Button(p.enabled ? "停用" : "启用", systemImage: p.enabled ? "pause" : "play") {
+                                        var c = p
+                                        c.enabled.toggle()
+                                        store.upsert(c)
+                                    }
+                                    .tint(p.enabled ? .gray : .green)
+                                }
+                                .listRowBackground(Color.clear)
+                        }
+                        .onMove { from, to in
+                            if search.isEmpty { store.profiles.move(fromOffsets: from, toOffset: to) }
+                        }
+                    } footer: {
+                        Text("共 \(store.profiles.count) 人，启用 \(store.enabledProfiles.count) 人。左滑删除，右滑启用/停用。")
                     }
-                    .onMove { from, to in
-                        if search.isEmpty { store.profiles.move(fromOffsets: from, toOffset: to) }
-                    }
-                } footer: {
-                    Text("共 \(store.profiles.count) 人，启用 \(store.enabledProfiles.count) 人。左滑删除，右滑启用/停用。")
                 }
             }
             .scrollContentBackground(.hidden)
             .tabScrollBehavior()
             .background(AppBackground())
-            .searchable(text: $search, prompt: "搜索姓名 / 工号 / 邮箱")
+            .searchable(text: $search, prompt: "搜索姓名 / 工号 / 邮箱 / 备注")
             .navigationTitle("名单")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -59,20 +80,29 @@ struct ProfilesView: View {
                         ShareLink(item: store.exportCSV(), preview: SharePreview("名单.csv")) {
                             Label("导出 CSV", systemImage: "square.and.arrow.up")
                         }
+                        .disabled(store.profiles.isEmpty)
                         Divider()
-                        Button("恢复默认名单", systemImage: "arrow.counterclockwise", role: .destructive) { confirmReset = true }
+                        Button("一键清除全部名单", systemImage: "trash", role: .destructive) { confirmClear = true }
+                            .disabled(store.profiles.isEmpty)
                     } label: {
                         Image(systemName: "tray.and.arrow.down")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("一键清除", systemImage: "trash", role: .destructive) {
+                        confirmClear = true
+                    }
+                    .disabled(store.profiles.isEmpty)
+
                     Button("新增", systemImage: "plus") {
-                        editing = Profile(name: "", employeeId: "", email: "")
+                        editing = Profile(label: store.nextDefaultLabel(), name: "", employeeId: "", email: "")
                     }
                 }
             }
-            .confirmationDialog("恢复为内置 13 人名单？当前名单会被替换。", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("恢复默认", role: .destructive) { store.resetProfiles() }
+            .confirmationDialog("确定一键清除全部 \(store.profiles.count) 个名单？清除后可手动新增或批量导入。", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("一键清除", role: .destructive) {
+                    withAnimation(.snappy) { store.clearProfiles() }
+                }
             }
             .sheet(item: $editing) { p in
                 ProfileEditor(profile: p, isNew: store.profile(p.id) == nil)
@@ -138,9 +168,13 @@ struct ProfileEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                Section("其他") {
-                    TextField("备注（可选）", text: $profile.label)
+                Section {
+                    TextField("备注（自动生成，可手动修改）", text: $profile.label)
                     Toggle("启用", isOn: $profile.enabled)
+                } header: {
+                    Text("备注与状态")
+                } footer: {
+                    Text("备注名已自动生成，可直接修改；不修改或留空保存将按默认备注保存。")
                 }
             }
             .scrollDismissesKeyboard(.interactively)

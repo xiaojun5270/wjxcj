@@ -117,11 +117,55 @@ final class AppStore {
 
     func profile(_ id: String) -> Profile? { profiles.first { $0.id == id } }
 
-    func upsert(_ p: Profile) {
-        if let i = profiles.firstIndex(where: { $0.id == p.id }) { profiles[i] = p } else { profiles.append(p) }
+    /// Auto-generates the next sequential default remark (e.g. "名单 01", "名单 02").
+    func nextDefaultLabel(excludingId: String? = nil, extraUsed: Set<String> = []) -> String {
+        let others = profiles.filter { $0.id != excludingId }
+        let used = extraUsed.union(others.map { $0.label.trimmingCharacters(in: .whitespaces) })
+        var maxNum = others.count + extraUsed.count
+        for lbl in used where lbl.hasPrefix("名单") {
+            let rest = lbl.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            if let num = Int(rest), num > maxNum { maxNum = num }
+        }
+        var n = max(1, maxNum + 1)
+        while used.contains(String(format: "名单 %02d", n)) {
+            n += 1
+        }
+        return String(format: "名单 %02d", n)
     }
 
-    func resetProfiles() { profiles = Defaults.profiles }
+    func upsert(_ p: Profile) {
+        var item = p
+        item.name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.employeeId = item.employeeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.email = item.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLabel = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.label = trimmedLabel.isEmpty ? nextDefaultLabel(excludingId: item.id) : trimmedLabel
+        if let i = profiles.firstIndex(where: { $0.id == item.id }) {
+            profiles[i] = item
+        } else {
+            profiles.append(item)
+        }
+    }
+
+    func removeProfile(id: String) {
+        profiles.removeAll { $0.id == id }
+        if workspaceLaunch.profileIds.contains(id) {
+            workspaceLaunch.profileIds.removeAll { $0 == id }
+            workspaceLaunch.hasCustomSelection = true
+        }
+        if schedule.profileIds.contains(id) {
+            schedule.profileIds.removeAll { $0 == id }
+            schedule.hasCustomProfiles = true
+        }
+    }
+
+    func clearProfiles() {
+        profiles = []
+        workspaceLaunch.profileIds = []
+        workspaceLaunch.hasCustomSelection = true
+        schedule.profileIds = []
+        schedule.hasCustomProfiles = true
+    }
 
     /// Same formats as the extension's bulk import: JSON array, or one record per line
     /// "姓名,工号,邮箱,备注" separated by tab / comma / semicolon / whitespace.
@@ -129,6 +173,18 @@ final class AppStore {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return 0 }
         var imported: [Profile] = []
+        var assignedLabels: Set<String> = []
+
+        func resolvedLabel(_ rawLabel: String) -> String {
+            let trimmed = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                assignedLabels.insert(trimmed)
+                return trimmed
+            }
+            let generated = nextDefaultLabel(extraUsed: assignedLabels)
+            assignedLabels.insert(generated)
+            return generated
+        }
 
         if text.hasPrefix("["), let data = text.data(using: .utf8),
            let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
@@ -137,7 +193,8 @@ final class AppStore {
                 let emp = "\(item["employeeId"] ?? "")".trimmingCharacters(in: .whitespaces)
                 let email = (item["email"] as? String ?? "").trimmingCharacters(in: .whitespaces)
                 if name.isEmpty && emp.isEmpty && email.isEmpty { continue }
-                imported.append(Profile(label: item["label"] as? String ?? "", name: name, employeeId: emp, email: email,
+                let label = resolvedLabel(item["label"] as? String ?? "")
+                imported.append(Profile(label: label, name: name, employeeId: emp, email: email,
                                         enabled: item["enabled"] as? Bool ?? true))
             }
         }
@@ -153,9 +210,9 @@ final class AppStore {
                 if name == "姓名" { continue } // header row
                 let emp = parts.count > 1 ? parts[1] : ""
                 let email = parts.count > 2 ? parts[2] : ""
-                let label = parts.count > 3 ? parts[3] : ""
+                let rawLabel = parts.count > 3 ? parts[3] : ""
                 if name.isEmpty && emp.isEmpty && email.isEmpty { continue }
-                imported.append(Profile(label: label, name: name, employeeId: emp, email: email))
+                imported.append(Profile(label: resolvedLabel(rawLabel), name: name, employeeId: emp, email: email))
             }
         }
         profiles.append(contentsOf: imported)

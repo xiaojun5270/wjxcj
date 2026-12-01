@@ -339,29 +339,7 @@ data class ScheduleConfig(
 object Defaults {
     const val targetURL = "https://v.wjx.cn/vm/tghWxdt.aspx"
 
-    val profiles: List<Profile> = listOf(
-        Triple("张伟", "E10001", "zhangwei"),
-        Triple("李敏", "E10002", "limin"),
-        Triple("王强", "E10003", "wangqiang"),
-        Triple("刘洋", "E10004", "liuyang"),
-        Triple("陈静", "E10005", "chenjing"),
-        Triple("杨帆", "E10006", "yangfan"),
-        Triple("赵敏", "E10007", "zhaomin"),
-        Triple("黄磊", "E10008", "huanglei"),
-        Triple("周婷", "E10009", "zhouting"),
-        Triple("吴涛", "E10010", "wutao"),
-        Triple("徐雯", "E10011", "xuwen"),
-        Triple("孙浩", "E10012", "sunhao"),
-        Triple("马丽", "E10013", "mali")
-    ).mapIndexed { idx, item ->
-        Profile(
-            id = "preset-${idx + 1}",
-            label = String.format(Locale.US, "内置 %02d", idx + 1),
-            name = item.first,
-            employeeId = item.second,
-            email = "${item.third}@company.com"
-        )
-    }
+    val profiles: List<Profile> = emptyList()
 
     val savedURLs: List<SavedURL> = listOf(
         SavedURL(id = "url-default", name = "活动问卷 (默认)", url = targetURL)

@@ -89,7 +89,9 @@ struct ScheduleView: View {
     }
 
     private func targetCard(schedule: Binding<ScheduleConfig>) -> some View {
-        GlassCard {
+        let validIds = Set(store.enabledProfiles.map(\.id))
+        let selectedCount = Set(store.schedule.profileIds).intersection(validIds).count
+        return GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader("问卷与名单", symbol: "person.2") {
                     Menu {
@@ -102,7 +104,7 @@ struct ScheduleView: View {
                             store.schedule.hasCustomProfiles = true
                         }
                     } label: {
-                        Text("已选 \(store.schedule.profileIds.count)").font(.subheadline.weight(.medium))
+                        Text("已选 \(selectedCount)").font(.subheadline.weight(.medium))
                     }
                     .buttonStyle(.glass)
                     .controlSize(.small)

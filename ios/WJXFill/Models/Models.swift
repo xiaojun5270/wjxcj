@@ -264,16 +264,7 @@ struct ScheduleConfig: Codable, Hashable {
 enum Defaults {
     static let targetURL = "https://v.wjx.cn/vm/tghWxdt.aspx"
 
-    static let profiles: [Profile] = [
-        ("张伟", "E10001", "zhangwei"), ("李敏", "E10002", "limin"), ("王强", "E10003", "wangqiang"),
-        ("刘洋", "E10004", "liuyang"), ("陈静", "E10005", "chenjing"), ("杨帆", "E10006", "yangfan"),
-        ("赵敏", "E10007", "zhaomin"), ("黄磊", "E10008", "huanglei"), ("周婷", "E10009", "zhouting"),
-        ("吴涛", "E10010", "wutao"), ("徐雯", "E10011", "xuwen"), ("孙浩", "E10012", "sunhao"),
-        ("马丽", "E10013", "mali")
-    ].enumerated().map { idx, item in
-        Profile(id: "preset-\(idx + 1)", label: String(format: "内置 %02d", idx + 1),
-                name: item.0, employeeId: item.1, email: "\(item.2)@company.com")
-    }
+    static let profiles: [Profile] = []
 
     static let savedURLs: [SavedURL] = [
         SavedURL(id: "url-default", name: "活动问卷 (默认)", url: targetURL)

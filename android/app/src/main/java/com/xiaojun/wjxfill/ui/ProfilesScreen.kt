@@ -26,11 +26,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xiaojun.wjxfill.engine.SessionManager
@@ -79,7 +81,7 @@ fun ProfilesScreen(
     var search by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Profile?>(null) }
     var showImport by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     val q = search.trim().lowercase()
@@ -101,6 +103,21 @@ fun ProfilesScreen(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
+                if (store.profiles.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = { confirmClear = true },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.Red.copy(alpha = 0.14f),
+                            contentColor = AppColors.Red
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("一键清除", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "导入导出")
@@ -116,6 +133,7 @@ fun ProfilesScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("导出 CSV") },
+                            enabled = store.profiles.isNotEmpty(),
                             leadingIcon = { Icon(Icons.Rounded.FileUpload, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -130,14 +148,15 @@ fun ProfilesScreen(
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("恢复默认名单", color = AppColors.Red) },
-                            leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null, tint = AppColors.Red) },
-                            onClick = { menuExpanded = false; confirmReset = true }
+                            text = { Text("一键清除全部名单", color = AppColors.Red) },
+                            enabled = store.profiles.isNotEmpty(),
+                            leadingIcon = { Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = AppColors.Red) },
+                            onClick = { menuExpanded = false; confirmClear = true }
                         )
                     }
                 }
                 IconButton(onClick = {
-                    editing = Profile(name = "", employeeId = "", email = "")
+                    editing = Profile(label = store.nextDefaultLabel(), name = "", employeeId = "", email = "")
                 }) {
                     Icon(Icons.Rounded.Add, contentDescription = "新增名单")
                 }
@@ -147,7 +166,7 @@ fun ProfilesScreen(
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("搜索姓名 / 工号 / 邮箱") },
+            placeholder = { Text("搜索姓名 / 工号 / 邮箱 / 备注") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (search.isNotEmpty()) {
@@ -164,91 +183,123 @@ fun ProfilesScreen(
                 .padding(bottom = 10.dp)
         )
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(filtered, key = { it.id }) { p ->
-                val bound = manager.isBound(p.id)
-                GlassCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier
-                        .alpha(if (p.enabled) 1f else 0.6f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { editing = p }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        if (store.profiles.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                GlassCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AvatarCircle(
-                            text = p.initial,
-                            size = 38.dp,
-                            tint = if (p.enabled) AppColors.Indigo else AppColors.Slate
+                        Icon(
+                            Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    p.name.ifEmpty { "未命名" },
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (p.label.isNotEmpty()) {
-                                    Text(
-                                        p.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (bound) {
-                                    Icon(
-                                        Icons.Rounded.Link,
-                                        contentDescription = "已绑定",
-                                        tint = AppColors.Green,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                listOf(p.employeeId, p.email).filter { it.isNotEmpty() }.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Switch(
-                            checked = p.enabled,
-                            onCheckedChange = { store.toggleProfileEnabled(p.id) }
+                        Text("暂无名单", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                        Text(
+                            "点击右上角「+」手动添加名单，或通过菜单批量导入。备注名将自动生成，也可手动修改。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
-                        IconButton(
-                            onClick = { store.deleteProfile(p.id) },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "删除",
-                                tint = AppColors.Red.copy(alpha = 0.85f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
             }
-            item {
-                Text(
-                    "共 ${store.profiles.size} 人，启用 ${store.enabledProfiles.size} 人。点击卡片可编辑详细信息。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(filtered, key = { it.id }) { p ->
+                    val bound = manager.isBound(p.id)
+                    GlassCard(
+                        cornerRadius = 20.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier
+                            .alpha(if (p.enabled) 1f else 0.6f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { editing = p }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AvatarCircle(
+                                text = p.initial,
+                                size = 38.dp,
+                                tint = if (p.enabled) AppColors.Indigo else AppColors.Slate
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        p.name.ifEmpty { "未命名" },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (p.label.isNotEmpty()) {
+                                        Text(
+                                            p.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (bound) {
+                                        Icon(
+                                            Icons.Rounded.Link,
+                                            contentDescription = "已绑定",
+                                            tint = AppColors.Green,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    listOf(p.employeeId, p.email).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = p.enabled,
+                                onCheckedChange = { store.toggleProfileEnabled(p.id) }
+                            )
+                            IconButton(
+                                onClick = { store.deleteProfile(p.id) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = "删除",
+                                    tint = AppColors.Red.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "共 ${store.profiles.size} 人，启用 ${store.enabledProfiles.size} 人。点击卡片可编辑详细信息。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
     }
@@ -276,22 +327,22 @@ fun ProfilesScreen(
         )
     }
 
-    if (confirmReset) {
+    if (confirmClear) {
         AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text("恢复默认名单") },
-            text = { Text("恢复为内置 13 人名单？当前名单会被替换。") },
+            onDismissRequest = { confirmClear = false },
+            title = { Text("一键清除名单") },
+            text = { Text("确定清除全部 ${store.profiles.size} 个名单？清除后可手动新增或批量导入。") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        store.resetProfiles()
-                        confirmReset = false
+                        store.clearProfiles()
+                        confirmClear = false
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = AppColors.Red)
-                ) { Text("恢复默认") }
+                ) { Text("一键清除") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("取消") }
+                TextButton(onClick = { confirmClear = false }) { Text("取消") }
             }
         )
     }
@@ -350,7 +401,8 @@ private fun ProfileEditorSheet(
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
-                label = { Text("备注（可选）") },
+                label = { Text("备注（自动生成，可手动修改）") },
+                supportingText = { Text("不修改或留空保存将按默认备注保存") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
