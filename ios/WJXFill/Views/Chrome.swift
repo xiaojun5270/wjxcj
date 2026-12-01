@@ -33,75 +33,14 @@ enum TimeFormat {
     }
 }
 
-// MARK: - Tab bar auto-hide
-
-@MainActor
-@Observable
-final class ChromeState {
-    var tabBarHidden = false
-    @ObservationIgnored private var lastToggle = Date.distantPast
-
-    func setTabBar(hidden: Bool, force: Bool = false) {
-        guard hidden != tabBarHidden else { return }
-        // Hiding the bar changes the scroll view's bottom inset, which can shift the offset slightly.
-        // A short cooldown prevents the bar from bouncing back immediately.
-        if !force && Date().timeIntervalSince(lastToggle) < 0.45 { return }
-        lastToggle = Date()
-        withAnimation(.snappy(duration: 0.26)) { tabBarHidden = hidden }
-    }
-}
-
-private struct ScrollMetrics: Equatable {
-    let offsetY: CGFloat
-    let maxOffsetY: CGFloat
-}
-
-/// Retracts the dock (tab bar) after scrolling down, restores it on scroll up or near top; dragging dismisses keyboard.
-struct TabScrollBehavior: ViewModifier {
-    @Environment(ChromeState.self) private var chrome
-    @State private var anchorY: CGFloat = 0
-    @State private var lastDirection = 0
-
-    func body(content: Content) -> some View {
-        content
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
-                let y = geo.contentOffset.y + geo.contentInsets.top
-                let maxY = max(0, geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom - geo.containerSize.height)
-                return ScrollMetrics(offsetY: y, maxOffsetY: maxY)
-            } action: { old, new in
-                if new.maxOffsetY <= 16 || new.offsetY <= 12 {
-                    chrome.setTabBar(hidden: false, force: new.maxOffsetY <= 16)
-                    anchorY = max(0, new.offsetY)
-                    lastDirection = 0
-                    return
-                }
-                // Ignore rubber-band bounce regions at top/bottom so overscroll doesn't flip state.
-                if new.offsetY < 0 || new.offsetY > new.maxOffsetY { return }
-
-                let step = new.offsetY - old.offsetY
-                if abs(step) < 0.5 { return }
-                let dir = step > 0 ? 1 : -1
-                if dir != lastDirection {
-                    lastDirection = dir
-                    anchorY = min(max(0, old.offsetY), new.maxOffsetY)
-                }
-
-                let travel = new.offsetY - anchorY
-                if travel > 28 && new.offsetY > 24 && new.maxOffsetY > 90 {
-                    chrome.setTabBar(hidden: true)
-                    anchorY = new.offsetY
-                } else if travel < -20 {
-                    chrome.setTabBar(hidden: false)
-                    anchorY = new.offsetY
-                }
-            }
-            .toolbarVisibility(chrome.tabBarHidden ? .hidden : .visible, for: .tabBar)
-    }
-}
+// MARK: - Scroll behavior
 
 extension View {
-    func tabScrollBehavior() -> some View { modifier(TabScrollBehavior()) }
+    /// Interactive keyboard dismissal on drag; tab bar minimization is handled natively by
+    /// `.tabBarMinimizeBehavior(.onScrollDown)` on `TabView` without inset-thrashing or per-frame state updates.
+    func tabScrollBehavior() -> some View {
+        scrollDismissesKeyboard(.interactively)
+    }
 }
 
 // MARK: - Tap anywhere to dismiss keyboard
