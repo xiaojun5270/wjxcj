@@ -1,9 +1,10 @@
 # 智能表单多开填报助手
 
-本仓库包含两部分：
+本仓库包含三部分：
 
-- `manifest.json`、`src/`：Chrome 扩展（原有）。
+- `manifest.json`、`src/`：Chrome / Edge 扩展（原有）。
 - `ios/`：iOS App「表单助手」，SwiftUI + Liquid Glass（iOS 26+），直接复用扩展的 `src/content/smart-matcher.js` 识别引擎。
+- `android/`：Android App「表单助手」，Kotlin + Jetpack Compose（Android 8.0+ / API 26+），同样直接复用 `src/content/smart-matcher.js` 识别引擎。
 
 ## iOS App 功能
 
@@ -19,12 +20,11 @@
 
 ## 打包
 
-推送到 `main` 后，GitHub Actions（`.github/workflows/ios-build.yml`）在 `macos-26` 上用 XcodeGen 生成工程并编译，产出未签名的 `WJXFill-unsigned.ipa`：
+推送到 `main` 后，GitHub Actions 会自动并行构建双端安装包：
 
-- 每次构建：Actions 页面 → 对应运行 → Artifacts 下载。
-- 推送 `v*` 标签：自动发布到 Releases。
-
-未签名 IPA 需要用 AltStore、SideStore、Sideloadly 或 TrollStore 等工具自行签名后安装。
+- **iOS 未签名 IPA**（`.github/workflows/ios-build.yml`）：`macos-26` + XcodeGen 编译，产出 `WJXFill-unsigned.ipa`（需 AltStore / SideStore / Sideloadly / TrollStore 签名安装）。
+- **Android 签名 APK**（`.github/workflows/android-build.yml`）：`ubuntu-latest` + JDK 17 + Gradle 8.9 编译，产出可直接安装的 `WJXFill.apk`。
+- 每次构建：Actions 页面 → 对应运行 → Artifacts 下载；推送 `v*` 标签自动发布到 Releases。
 
 本地构建（macOS + Xcode 26）：
 

@@ -1,6 +1,12 @@
 ios/build/
 ios/*.xcodeproj/
 ios/build.log
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
 out/
 .DS_Store
 xcuserdata/

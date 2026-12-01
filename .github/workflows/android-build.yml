@@ -1,0 +1,80 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Prepare APK signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/wjxfill-release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "WJX_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "WJX_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "WJX_KEY_ALIAS=${ANDROID_KEY_ALIAS:-wjxfill}" >> "$GITHUB_ENV"
+            echo "WJX_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias wjxfill \
+              -storepass wjxfill123 \
+              -keypass wjxfill123 \
+              -dname "CN=WJXFill, OU=App, O=xiaojun, L=CN, ST=CN, C=CN"
+            echo "WJX_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "WJX_KEYSTORE_PASSWORD=wjxfill123" >> "$GITHUB_ENV"
+            echo "WJX_KEY_ALIAS=wjxfill" >> "$GITHUB_ENV"
+            echo "WJX_KEY_PASSWORD=wjxfill123" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          rm -rf out && mkdir -p out
+          cp "$APK" out/WJXFill.apk
+          ls -lh out/WJXFill.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WJXFill-apk
+          path: out/WJXFill.apk
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/WJXFill.apk
